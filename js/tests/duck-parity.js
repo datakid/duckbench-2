@@ -186,6 +186,17 @@ const CASES = [
   ["rank percentile per group", "p", { type: "rank", data: {"column": "score", "direction": "asc", "mode": "percent", "partitionBy": ["grp"], "name": "Pct"} }],
   ["rank dates", "p", { type: "rank", data: {"column": "seen", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }],
   ["rank text refuses", "p", { type: "rank", data: {"column": "name", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }, "refuse"],
+  ...['lag', 'lead'].flatMap(mode => [
+    [`shift ${mode} grouped text`, 'p', { type:'shift_column', data:{column:'name', name:'shifted', rows:2, partitionBy:['grp'], orderBy:'seen', mode} }],
+    [`shift ${mode} nullable`, 'z', { type:'shift_column', data:{column:'v', name:'shifted', rows:1, mode} }],
+    [`shift ${mode} text order refuses`, 'p', { type:'shift_column', data:{column:'amount', name:'shifted', orderBy:'name', rows:1, mode} }, 'refuse'],
+  ]),
+  ...['min', 'max', 'count', 'distinct'].flatMap(mode => [
+    [`rolling ${mode} grouped`, 'z', { type:'rolling_stats', data:{column:'v', name:'rolling', partitionBy:['g'], orderBy:'id', rows:3, mode} }],
+    [`rolling ${mode} row order`, 'p', { type:'rolling_stats', data:{column:'amount', name:'rolling', rows:2, mode} }],
+    [`rolling ${mode} dates`, 'p', { type:'rolling_stats', data:{column:'seen', name:'rolling', rows:4, mode} }],
+  ]),
+  ['rolling distinct text', 'p', { type:'rolling_stats', data:{column:'grp', name:'rolling', rows:5, mode:'distinct'} }],
   ["running total integer", "p", { type: "running_total", data: {"column": "score", "orderBy": "", "partitionBy": [], "name": "Run"} }],
   ["running total decimals ordered per group", "p", { type: "running_total", data: {"column": "amount", "orderBy": "seen", "partitionBy": ["grp"], "name": "Run"} }],
   ["running total decimals row order", "p", { type: "running_total", data: {"column": "amount", "orderBy": "", "partitionBy": [], "name": "Run"} }],
@@ -270,7 +281,8 @@ const CASES = [
 ];
 
 const list = document.getElementById('list');
-const report = (name, ok, msg) => { const li = document.createElement('li'); li.className = 't-item'; li.innerHTML = `<span>${ok ? 'ok' : 'FAIL'}</span><span></span>`; li.children[1].textContent = name; if (msg) { const e = document.createElement('div'); e.className = 'err'; e.textContent = msg; li.appendChild(e); } list.appendChild(li); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${msg ? ' — ' + msg : ''}`); };
+const verbose = new URLSearchParams(location.search).has('verbose');
+const report = (name, ok, msg) => { const li = document.createElement('li'); li.className = 't-item'; li.innerHTML = `<span>${ok ? 'ok' : 'FAIL'}</span><span></span>`; li.children[1].textContent = name; if (msg) { const e = document.createElement('div'); e.className = 'err'; e.textContent = msg; li.appendChild(e); } list.appendChild(li); if (!ok || verbose) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${msg ? ' — ' + msg : ''}`); };
 
 const norm = (fields, cols) => ({ fields: fields.map(f => `${f.name}:${f.type}`), rows: (cols[0] || []).map((_, r) => cols.map((c, i) => (c[r] == null ? null : formatValue(c[r], fields[i].type)))) });
 
@@ -343,7 +355,7 @@ try {
       report(name, true); pass++;
     } catch (err) { report(name, false, err.message); }
   }
-} catch (err) { report('setup', false, err.message); }
+} catch (err) { total++; report('setup', false, err.message); }
 
 const READER_FIXTURES = {
   basic: 'id,name,amount,day,ts,ok,note\n1,Ann,1.5,2026-01-02,2026-01-02 10:30:00,true,hello\n2,Bo,,2026-02-03,2026-02-03 00:00:00,false,\n3,Cy,3,,,true,"x, y"\n',
@@ -393,7 +405,7 @@ try {
       report(`file import: ${name}`, true); pass++;
     } catch (err) { report(`file import: ${name}`, false, err.message); }
   }
-} catch (err) { report('reader setup', false, err.message); }
+} catch (err) { total++; report('reader setup', false, err.message); }
 if (duck.opfsAvailable()) {
   total++;
   let holder = null;
@@ -456,4 +468,5 @@ if (duck.duckStorage() === 'opfs') {
   } catch (err) { report('export through OPFS matches the in-memory export and cleans up', false, err.message); }
 }
 document.getElementById('score').textContent = `DuckDB parity ${pass}/${total}`;
+document.getElementById('score').dataset.result = total > 0 && pass === total ? 'pass' : 'fail';
 console.log(`PARITY ${pass}/${total}`);

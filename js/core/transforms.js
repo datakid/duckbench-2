@@ -1323,6 +1323,100 @@ def('running_total', {
   },
 });
 
+export function windowError(d, rolling, columns = []) {
+  if (!d.column) return 'Choose a column.';
+  if (!(rolling ? ['min', 'max', 'count', 'distinct'] : ['lag', 'lead']).includes(d.mode)) return 'Choose an operation.';
+  if (!Number.isSafeInteger(d.rows) || d.rows < 1 || d.rows > 2147483647) return 'Enter a whole number of rows from 1 to 2147483647.';
+  if (!Array.isArray(d.partitionBy ?? [])) return 'Choose grouping columns.';
+  if (typeof d.name !== 'string' || !d.name.trim()) return 'Name the new column.';
+  if (columns.some(c => c.toLowerCase() === d.name.trim().toLowerCase())) return `“${d.name}” already exists.`;
+  return null;
+}
+
+function rollingValues(rows, values, d, out) {
+  const counts = new Map();
+  const queue = [];
+  let head = 0, count = 0;
+  const extreme = d.mode === 'min' || d.mode === 'max';
+  for (let i = 0; i < rows.length; i++) {
+    const v = values[rows[i]];
+    if (extreme) {
+      if (head < queue.length && queue[head] <= i - d.rows) head++;
+      if (v != null) {
+        while (queue.length > head) {
+          const last = values[rows[queue[queue.length - 1]]];
+          if (d.mode === 'min' ? last < v : last > v) break;
+          queue.pop();
+        }
+        queue.push(i);
+      }
+      if (head > 1024 && head * 2 > queue.length) { queue.splice(0, head); head = 0; }
+      out[rows[i]] = head < queue.length ? values[rows[queue[head]]] : null;
+    } else {
+      const old = i >= d.rows ? values[rows[i - d.rows]] : null;
+      if (old != null) {
+        count--;
+        if (d.mode === 'distinct') {
+          const n = counts.get(old) - 1;
+          if (n) counts.set(old, n); else counts.delete(old);
+        }
+      }
+      if (v != null) {
+        count++;
+        if (d.mode === 'distinct') counts.set(v, (counts.get(v) || 0) + 1);
+      }
+      out[rows[i]] = d.mode === 'distinct' ? counts.size : count;
+    }
+  }
+}
+
+for (const rolling of [false, true]) {
+  const label = rolling ? 'Rolling statistics' : 'Shift column';
+  const options = rolling ? [['min', 'Minimum'], ['max', 'Maximum'], ['count', 'Count non-null'], ['distinct', 'Count distinct']] : [['lag', 'Previous'], ['lead', 'Next']];
+  def(rolling ? 'rolling_stats' : 'shift_column', {
+    label, code: rolling ? 'WIN' : 'LAG', category: 'Add column', icon: rolling ? 'trending-up' : 'arrow-down',
+    ribbon: { tab: 'add', group: 'Window', size: 'small' },
+    keywords: rolling ? 'moving sliding minimum maximum count distinct' : 'previous next lag lead offset',
+    params: [
+      { key: 'column', type: 'column', label: 'Column', default: (d, ctx) => ctx.selection?.[0] || ctx.firstColumn },
+      { key: 'mode', type: 'enum', label: 'Operation', default: options[0][0], options: options.map(([value, label]) => ({ value, label })) },
+      { key: 'rows', type: 'number', label: rolling ? 'Rows including current' : 'Offset in rows', min: 1, default: rolling ? 7 : 1 },
+      { key: 'orderBy', type: 'columnOptional', label: 'In order of (empty = current row order)', default: '' },
+      { key: 'partitionBy', type: 'columns', label: 'Restart within (optional)', default: () => [] },
+      { key: 'name', type: 'text', label: 'New column name', default: rolling ? 'Rolling' : 'Shifted' },
+    ],
+    seed: sel => sel?.column ? { column: sel.column } : {},
+    validate: (d, ctx) => windowError(d, rolling, ctx.columns),
+    summary: d => `${d.name} = ${d.mode}(${d.column}, ${d.rows})${d.partitionBy?.length ? ` per ${d.partitionBy.join(', ')}` : ''}`,
+    apply(frame, d) {
+      const error = windowError(d, rolling, frame.fields.map(f => f.name));
+      if (error) throw new Error(error);
+      frame.require(d.column, d.orderBy, d.partitionBy || []);
+      const type = frame.typeOf(d.column);
+      if (['min', 'max'].includes(d.mode) && !isNumeric(type) && !isTemporal(type)) throw new Error('Choose a number or date for minimum or maximum.');
+      const values = frame.col(d.column), order = d.orderBy ? frame.col(d.orderBy) : null;
+      const out = new Array(frame.rowCount).fill(null);
+      for (const group of groupRows(frame, d.partitionBy || [])) {
+        const rows = group.rows;
+        if (order) rows.sort((a, b) => {
+          const x = order[a], y = order[b];
+          if (x == null || y == null) return x == null ? (y == null ? a - b : 1) : -1;
+          return compareValues(x, y) || a - b;
+        });
+        if (rolling) rollingValues(rows, values, d, out);
+        else {
+          const delta = d.mode === 'lead' ? d.rows : -d.rows;
+          for (let i = 0; i < rows.length; i++) {
+            const j = i + delta;
+            if (j >= 0 && j < rows.length) out[rows[i]] = values[rows[j]];
+          }
+        }
+      }
+      return frame.withColumn(d.name.trim(), ['count', 'distinct'].includes(d.mode) ? 'integer' : type, out);
+    },
+  });
+}
+
 def('percent_of_total', {
   label: 'Percent of total', code: 'PCT', category: 'Add column', icon: 'percent',
   ribbon: { tab: 'add', group: 'Window', size: 'small' },

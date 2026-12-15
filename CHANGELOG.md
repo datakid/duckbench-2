@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0 — development
+
+- Combined Shift column and Rolling statistics with SQL match counts, additional row selection modes, sparse seeded sampling, profile caching and direct Arrow column conversion.
+- Updated artwork and quick actions. Restored the system theme default, SQL shortcut hint and desktop version label. Bundled the drop illustration with desktop builds.
+- Restored window self-tests and parity cases, expanded sample coverage and retained match-count and row selection comparisons.
+
 ## 2.5.0 — development
 
 - Refined light and dark themes, file drop illustration, keyboard focus, launch actions and active step styling without replacing the brand or favicon.

@@ -11,7 +11,7 @@ const dist = join(desktop, 'dist');
 const NATIVE = process.argv.includes('--native');
 const NATIVE_PLATFORMS = { 'win32-x64': 'windows_amd64', 'linux-x64': 'linux_amd64', 'darwin-arm64': 'osx_arm64', 'darwin-x64': 'osx_amd64' };
 
-const WEB_ENTRIES = ['index.html', 'demo.html', 'tests.html', 'parity.html', 'selftest.html', 'favicon.svg', 'css', 'fonts', 'js', 'vendor'];
+const WEB_ENTRIES = ['index.html', 'demo.html', 'tests.html', 'parity.html', 'selftest.html', 'favicon.svg', 'pond.svg', 'css', 'fonts', 'js', 'vendor'];
 const DUCKDB_VERSION = '2.0.0';
 const EXTENSIONS = ['excel', 'parquet', 'json'];
 const EXTENSION_FILES = ['wasm_eh'].flatMap(p => EXTENSIONS.map(name => ({ p, name, url: `https://extensions.duckdb.org/v${DUCKDB_VERSION}/${p}/${name}.duckdb_extension.wasm` })));
@@ -125,10 +125,13 @@ async function fetchNativeExtension() {
 function ensureIcons() {
   const icons = join(desktop, 'src-tauri/icons');
   const needed = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.icns', 'icon.ico'];
-  if (needed.every(f => existsSync(join(icons, f)))) return;
+  const source = readFileSync(join(desktop, 'app-icon.svg'));
+  const stamp = join(icons, '.source.svg');
+  if (needed.every(f => existsSync(join(icons, f))) && existsSync(stamp) && readFileSync(stamp).equals(source)) return;
   const bin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const r = spawnSync(bin, ['tauri', 'icon', 'app-icon.svg'], { cwd: desktop, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0 || !needed.every(f => existsSync(join(icons, f)))) fail('could not generate app icons (npx tauri icon app-icon.svg)');
+  writeFileSync(stamp, source);
 }
 
 function sizeOf(dir) {

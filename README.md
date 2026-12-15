@@ -17,6 +17,7 @@ Duckbench uses two engines. A fast JavaScript engine handles everyday files. [Du
 - Text: split, merge, extract, replace, change case, trim and clean, pad
 - Numbers and dates: math, rounding, date parts, date formatting
 - Formula and conditional columns, index, rank, running total, percent of total
+- **2.5 · Add column → Window:** Shift column (previous or next value) and Rolling statistics (minimum, maximum, non-null count, distinct non-null count). Both support grouping and optional ascending order, with nulls last and ties broken by input position. Results stay in input order. Shifts preserve nulls and return null beyond a group boundary. Rolling windows include the current row. Min/max require numbers or dates.
 - Group by, pivot, unpivot, transpose
 - Join and append queries, with exact, loose or Arabic-aware key matching
 
@@ -40,7 +41,7 @@ Duckbench uses two engines. A fast JavaScript engine handles everyday files. [Du
 **Large files**
 - CSV files up to about 1 GB are streamed into memory
 - Larger files, or any file opened with "Open with DuckDB", are queried in place
-- On DuckDB-backed files, most visual steps are translated to SQL and run over the whole file: filters, sorts, column changes, type changes, replace, case, trim, split, merge, date parts, index/duplicate/move columns, fill empty values, rank, running total, percent of total, extract text on text columns, group by, joins (left, inner, right, full, semi and anti), pivots and unpivots
+- On DuckDB-backed files, most visual steps are translated to SQL and run over the whole file: filters, sorts, column changes, type changes, replace, case, trim, split, merge, date parts, index/duplicate/move columns, fill empty values, rank, running total, percent of total, shift column, rolling statistics, extract text on text columns, group by, joins (left, inner, right, full, semi and anti), pivots and unpivots
 - Steps that can't be translated exactly run on a preview of the first 1,000,000 rows. Each step shows a `duck` badge when it ran in DuckDB and a `preview` badge when it ran on the preview. Exporting a result that contains preview-only steps, or that stopped at the 1,000,000-row preview limit, asks you to confirm first.
 - Full-file export to Parquet (ZSTD), CSV, JSON or JSONL
 
@@ -204,6 +205,8 @@ desktop/              Tauri 2 project (src-tauri/src/native/ is the native DuckD
 ```
 
 ## Testing
+
+The 2.5 development snapshot shares the UI, window transforms and SQL compiler across web, standard desktop and native desktop. Text ordering and unsupported grouping types use preview fallback for the new windows. Browser verification: 152/152 self-tests and 299/299 DuckDB parity checks, plus sample-data ribbon smoke checks. Before release, run the desktop tests below, build both variants and repeat the window steps on packaged apps. The public URL above refers to the upstream site, not this snapshot.
 
 Open `tests.html` to run the engine self-test, and `parity.html` to compare SQL-translated steps against the JavaScript engine on real DuckDB-WASM. Desktop Rust tests run with:
 

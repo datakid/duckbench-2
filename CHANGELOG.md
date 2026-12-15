@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.0 — development
+
+- Refined light and dark themes, file drop illustration, keyboard focus, launch actions and active step styling without replacing the brand or favicon.
+- Added Shift column and Rolling statistics to the Window group in the shared web and desktop ribbon. Compatible pipelines compile to DuckDB window queries with input-order restoration.
+- Added four engine tests and nineteen DuckDB parity cases. The parity page now allows the same DuckDB extension host as the app.
+
 ## Unreleased — native DuckDB build (Windows)
 
 - **Duckbench Native.** A second Windows installer runs DuckDB 2.0.0 as a native engine inside the app instead of DuckDB-WASM in the web view. It is attached to a release next to the standard installer, which is unchanged, and installs beside it with its own settings. Same interface, steps, JavaScript engine, recipes, share links and SQL console.

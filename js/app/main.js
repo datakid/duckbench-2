@@ -253,7 +253,11 @@ function renderImport() {
   const screen = $('#importScreen');
   clear(screen);
   const sheet = (cls, tag) => el('span', { class: `dz-sheet ${cls}` }, el('span', { class: 'dz-sheet-tag' }, tag), el('span', { class: 'dz-sheet-lines' }, el('i'), el('i'), el('i')));
+  const waves = el('span', { class: 'dz-waves', 'aria-hidden': 'true' });
+  const curves = Array.from({ length: 33 }, (_, i) => `<path d="M-5 ${56 + i * 5.8} C110 ${64 + i * 3}, 105 ${236 - i * 3}, 260 ${216 + i * 2} S510 ${70 + i * 6}, 710 ${124 - i * 2.8}"/>`);
+  waves.innerHTML = `<svg viewBox="0 0 700 280" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width=".85">${curves.join('')}</svg>`;
   const drop = el('label', { class: 'drop-zone', tabindex: '0', id: 'dropZone' },
+    waves,
     el('span', { class: 'dz-art', 'aria-hidden': 'true' }, sheet('dz-s1', 'CSV'), sheet('dz-s2', 'XLSX'), sheet('dz-s3', 'PQ'), el('span', { class: 'dz-icon' }, icon('upload', 20))),
     el('span', { class: 'dz-text' },
       el('span', { class: 'drop-title' }, 'Drop files to start'),
@@ -292,7 +296,7 @@ function renderImport() {
     el('footer', { class: 'hero-foot' },
       el('span', { class: `hf-engine is-${st}` }, el('span', { class: 'le-dot' }), engineLabel()),
       el('span', { class: 'hf-sep' }),
-      el('span', {}, `v2.4${isDesktop() ? ' desktop' : ''}`),
+      el('span', {}, `v2.5${isDesktop() ? ' desktop' : ''}`),
       el('span', { class: 'hf-sep' }),
       el('button', { class: 'hf-link', type: 'button', onclick: () => startTour({ force: true }) }, icon('play', 11), 'Tour'),
       el('span', { class: 'hf-sep' }),

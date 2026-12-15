@@ -2,7 +2,7 @@ import { qi, sqlStr } from './duck.js';
 import { lit, literalFor } from './compile.js';
 import { isNumeric, compareValues } from '../core/types.js';
 import { uniqueName, dedupeNames, unescapeDelimiter } from '../core/util.js';
-import { aggType } from '../core/transforms.js';
+import { aggType, windowError } from '../core/transforms.js';
 
 const WS = '[\\t\\n\\x0B\\f\\r \\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]';
 const NUM = '(?i)[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)(e[+-]?[0-9]+)?';
@@ -580,6 +580,25 @@ function runningTotalStep(d, fields, types, ctx) {
   });
 }
 
+function offsetWindow(rolling) {
+  return (d, fields, types) => {
+    if (windowError(d, rolling, fields.map(f => f.name))) return null;
+    if (fields.some(f => /^__db_(rn|w)$/i.test(f.name))) return null;
+    if (d.orderBy && !ORDERABLE.has(types.get(d.orderBy))) return null;
+    const kind = types.get(d.column);
+    if (kind !== 'text' && !ORDERABLE.has(kind)) return null;
+    if (['min', 'max'].includes(d.mode) && ['text', 'boolean'].includes(kind)) return null;
+    return windowStep(d, fields, types, part => {
+      const c = qi(d.column);
+      const order = d.orderBy ? `${qi(d.orderBy)} ASC NULLS LAST, __db_rn` : '__db_rn';
+      const count = d.mode === 'count' || d.mode === 'distinct';
+      const fn = !rolling ? `${d.mode}(${c}, ${d.rows})` : d.mode === 'distinct' ? `count(DISTINCT ${c})` : `${d.mode}(${c})`;
+      const range = rolling ? ` ROWS BETWEEN ${d.rows - 1} PRECEDING AND CURRENT ROW` : '';
+      return { inner: [['__db_w', `${fn} OVER (${part}ORDER BY ${order}${range})`]], expr: '__db_w', type: count ? 'integer' : kind };
+    });
+  };
+}
+
 function percentOfTotalStep(d, fields, types) {
   return windowStep(d, fields, types, (part) => {
     const kind = types.get(d.column);
@@ -684,6 +703,6 @@ function extractText(d, fields, types, ctx) {
 }
 
 const resetting = (fn) => (...a) => { seq = 0; return fn(...a); };
-export const MORE = Object.fromEntries(Object.entries({ trim_clean: trimClean, replace_values: replaceValues, change_type: changeType, change_case: changeCase, split_column: splitColumn, join, pivot, merge_columns: mergeColumns, unpivot: unpivotStep, date_part: datePartStep, index_column: indexColumn, duplicate_column: duplicateColumn, move_column: moveColumn, replace_nulls: replaceNulls, rank: rankStep, running_total: runningTotalStep, extract_text: extractText, percent_of_total: percentOfTotalStep }).map(([k, f]) => [k, resetting(f)]));
+export const MORE = Object.fromEntries(Object.entries({ trim_clean: trimClean, replace_values: replaceValues, change_type: changeType, change_case: changeCase, split_column: splitColumn, join, pivot, merge_columns: mergeColumns, unpivot: unpivotStep, date_part: datePartStep, index_column: indexColumn, duplicate_column: duplicateColumn, move_column: moveColumn, replace_nulls: replaceNulls, rank: rankStep, running_total: runningTotalStep, shift_column: offsetWindow(false), rolling_stats: offsetWindow(true), extract_text: extractText, percent_of_total: percentOfTotalStep }).map(([k, f]) => [k, resetting(f)]));
 export const MORE_HELPERS = { bind, project, WS, NUM };
 

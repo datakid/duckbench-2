@@ -185,6 +185,17 @@ const CASES = [
   ["rank percentile per group", "p", { type: "rank", data: {"column": "score", "direction": "asc", "mode": "percent", "partitionBy": ["grp"], "name": "Pct"} }],
   ["rank dates", "p", { type: "rank", data: {"column": "seen", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }],
   ["rank text refuses", "p", { type: "rank", data: {"column": "name", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }, "refuse"],
+  ...['lag', 'lead'].flatMap(mode => [
+    [`shift ${mode} grouped text`, 'p', { type:'shift_column', data:{column:'name', name:'shifted', rows:2, partitionBy:['grp'], orderBy:'seen', mode} }],
+    [`shift ${mode} nullable`, 'z', { type:'shift_column', data:{column:'v', name:'shifted', rows:1, mode} }],
+    [`shift ${mode} text order refuses`, 'p', { type:'shift_column', data:{column:'amount', name:'shifted', orderBy:'name', rows:1, mode} }, 'refuse'],
+  ]),
+  ...['min', 'max', 'count', 'distinct'].flatMap(mode => [
+    [`rolling ${mode} grouped`, 'z', { type:'rolling_stats', data:{column:'v', name:'rolling', partitionBy:['g'], orderBy:'id', rows:3, mode} }],
+    [`rolling ${mode} row order`, 'p', { type:'rolling_stats', data:{column:'amount', name:'rolling', rows:2, mode} }],
+    [`rolling ${mode} dates`, 'p', { type:'rolling_stats', data:{column:'seen', name:'rolling', rows:4, mode} }],
+  ]),
+  ['rolling distinct text', 'p', { type:'rolling_stats', data:{column:'grp', name:'rolling', rows:5, mode:'distinct'} }],
   ["running total integer", "p", { type: "running_total", data: {"column": "score", "orderBy": "", "partitionBy": [], "name": "Run"} }],
   ["running total decimals ordered per group", "p", { type: "running_total", data: {"column": "amount", "orderBy": "seen", "partitionBy": ["grp"], "name": "Run"} }],
   ["running total decimals row order", "p", { type: "running_total", data: {"column": "amount", "orderBy": "", "partitionBy": [], "name": "Run"} }],
@@ -455,4 +466,5 @@ if (duck.duckStorage() === 'opfs') {
   } catch (err) { report('export through OPFS matches the in-memory export and cleans up', false, err.message); }
 }
 document.getElementById('score').textContent = `DuckDB parity ${pass}/${total}`;
+document.getElementById('score').dataset.result = pass === total ? 'pass' : 'fail';
 console.log(`PARITY ${pass}/${total}`);

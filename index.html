@@ -12,11 +12,12 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/pond.css">
 <script>
   (function () {
     try {
       var saved = JSON.parse(localStorage.getItem('duckbench2.theme') || 'null');
-      var light = saved ? saved === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches;
+      var light = saved !== 'dark';
       if (light) document.documentElement.setAttribute('data-theme', 'light');
       var lw = JSON.parse(localStorage.getItem('duckbench2.leftW') || 'null');
       var rw = JSON.parse(localStorage.getItem('duckbench2.rightW') || 'null');

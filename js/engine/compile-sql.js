@@ -2,7 +2,7 @@ import { qi, sqlStr } from './duck.js';
 import { lit, literalFor } from './compile.js';
 import { isNumeric, compareValues } from '../core/types.js';
 import { uniqueName, dedupeNames, unescapeDelimiter } from '../core/util.js';
-import { aggType, windowError } from '../core/transforms.js';
+import { aggType } from '../core/transforms.js';
 
 const WS = '[\\t\\n\\x0B\\f\\r \\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}]';
 const NUM = '(?i)[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)(e[+-]?[0-9]+)?';
@@ -310,9 +310,10 @@ function join(d, fields, types, ctx) {
   const jt = d.joinType || 'left';
   if (!['left', 'inner', 'left_anti', 'left_semi', 'right', 'full', 'right_anti'].includes(jt)) return null;
   const mm = d.matchMode || 'exact';
-  if (!MATCH_MODES_SQL.has(mm) || d.matchCount) return null;
+  if (!MATCH_MODES_SQL.has(mm)) return null;
   const right = ctx.dep?.(d.rightSource);
   if (!right?.fields?.length || !d.keys?.length) return null;
+  if (fields.some(f => /^__db_lrn$/i.test(f.name)) || right.fields.some(f => /^__db_rrn$/i.test(f.name))) return null;
   const rtypes = new Map(right.fields.map(f => [f.name, f.type]));
   for (const k of d.keys) {
     const lt = types.get(k.left), rt = rtypes.get(k.right);
@@ -349,6 +350,11 @@ function join(d, fields, types, ctx) {
     sel.push(`r.${qi(b)} AS ${qi(name)}`);
   }
   const rsrc = `(SELECT *, row_number() OVER () AS __db_rrn FROM ${R})`;
+  if (d.matchCount) {
+    const name = uniqueName('Match count', taken, ' ');
+    extra.push({ name, type: 'integer' });
+    sel.push(`CASE WHEN l.__db_lrn IS NULL THEN 0 ELSE count(r.__db_rrn) OVER (PARTITION BY l.__db_lrn) END AS ${qi(name)}`);
+  }
   const fromRight = jt === 'right' || jt === 'full';
   const lsel = fromRight
     ? fields.map(f => {
@@ -580,25 +586,6 @@ function runningTotalStep(d, fields, types, ctx) {
   });
 }
 
-function offsetWindow(rolling) {
-  return (d, fields, types) => {
-    if (windowError(d, rolling, fields.map(f => f.name))) return null;
-    if (fields.some(f => /^__db_(rn|w)$/i.test(f.name))) return null;
-    if (d.orderBy && !ORDERABLE.has(types.get(d.orderBy))) return null;
-    const kind = types.get(d.column);
-    if (kind !== 'text' && !ORDERABLE.has(kind)) return null;
-    if (['min', 'max'].includes(d.mode) && ['text', 'boolean'].includes(kind)) return null;
-    return windowStep(d, fields, types, part => {
-      const c = qi(d.column);
-      const order = d.orderBy ? `${qi(d.orderBy)} ASC NULLS LAST, __db_rn` : '__db_rn';
-      const count = d.mode === 'count' || d.mode === 'distinct';
-      const fn = !rolling ? `${d.mode}(${c}, ${d.rows})` : d.mode === 'distinct' ? `count(DISTINCT ${c})` : `${d.mode}(${c})`;
-      const range = rolling ? ` ROWS BETWEEN ${d.rows - 1} PRECEDING AND CURRENT ROW` : '';
-      return { inner: [['__db_w', `${fn} OVER (${part}ORDER BY ${order}${range})`]], expr: '__db_w', type: count ? 'integer' : kind };
-    });
-  };
-}
-
 function percentOfTotalStep(d, fields, types) {
   return windowStep(d, fields, types, (part) => {
     const kind = types.get(d.column);
@@ -703,6 +690,6 @@ function extractText(d, fields, types, ctx) {
 }
 
 const resetting = (fn) => (...a) => { seq = 0; return fn(...a); };
-export const MORE = Object.fromEntries(Object.entries({ trim_clean: trimClean, replace_values: replaceValues, change_type: changeType, change_case: changeCase, split_column: splitColumn, join, pivot, merge_columns: mergeColumns, unpivot: unpivotStep, date_part: datePartStep, index_column: indexColumn, duplicate_column: duplicateColumn, move_column: moveColumn, replace_nulls: replaceNulls, rank: rankStep, running_total: runningTotalStep, shift_column: offsetWindow(false), rolling_stats: offsetWindow(true), extract_text: extractText, percent_of_total: percentOfTotalStep }).map(([k, f]) => [k, resetting(f)]));
+export const MORE = Object.fromEntries(Object.entries({ trim_clean: trimClean, replace_values: replaceValues, change_type: changeType, change_case: changeCase, split_column: splitColumn, join, pivot, merge_columns: mergeColumns, unpivot: unpivotStep, date_part: datePartStep, index_column: indexColumn, duplicate_column: duplicateColumn, move_column: moveColumn, replace_nulls: replaceNulls, rank: rankStep, running_total: runningTotalStep, extract_text: extractText, percent_of_total: percentOfTotalStep }).map(([k, f]) => [k, resetting(f)]));
 export const MORE_HELPERS = { bind, project, WS, NUM };
 

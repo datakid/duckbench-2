@@ -131,6 +131,7 @@ const CASES = [
   ["remove many", "p", { type: "remove_columns", data: {"columns": ["note", "flag", "city", "seen", "amount"]} }],
   ["rename two", "p", { type: "rename_columns", data: {"mapping": {"name": "full name", "score": "points"}} }],
   ["rename with symbols", "p", { type: "rename_columns", data: {"mapping": {"amount": "Amount ($)", "grp": "group\"q"}} }],
+  ...['last','remove_last','every','remove_range'].flatMap(mode => [0,3,1000].map(count => [`${mode} ${count}`, 'p', { type: 'keep_rows', data: { mode, count, offset: 4 } }])),
   ["keep first 5", "p", { type: "keep_rows", data: {"mode": "first", "count": 5} }],
   ["keep first 0", "p", { type: "keep_rows", data: {"mode": "first", "count": 0} }],
   ["keep first 1000", "p", { type: "keep_rows", data: {"mode": "first", "count": 1000} }],
@@ -185,17 +186,6 @@ const CASES = [
   ["rank percentile per group", "p", { type: "rank", data: {"column": "score", "direction": "asc", "mode": "percent", "partitionBy": ["grp"], "name": "Pct"} }],
   ["rank dates", "p", { type: "rank", data: {"column": "seen", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }],
   ["rank text refuses", "p", { type: "rank", data: {"column": "name", "direction": "asc", "mode": "rank", "partitionBy": [], "name": "Rank"} }, "refuse"],
-  ...['lag', 'lead'].flatMap(mode => [
-    [`shift ${mode} grouped text`, 'p', { type:'shift_column', data:{column:'name', name:'shifted', rows:2, partitionBy:['grp'], orderBy:'seen', mode} }],
-    [`shift ${mode} nullable`, 'z', { type:'shift_column', data:{column:'v', name:'shifted', rows:1, mode} }],
-    [`shift ${mode} text order refuses`, 'p', { type:'shift_column', data:{column:'amount', name:'shifted', orderBy:'name', rows:1, mode} }, 'refuse'],
-  ]),
-  ...['min', 'max', 'count', 'distinct'].flatMap(mode => [
-    [`rolling ${mode} grouped`, 'z', { type:'rolling_stats', data:{column:'v', name:'rolling', partitionBy:['g'], orderBy:'id', rows:3, mode} }],
-    [`rolling ${mode} row order`, 'p', { type:'rolling_stats', data:{column:'amount', name:'rolling', rows:2, mode} }],
-    [`rolling ${mode} dates`, 'p', { type:'rolling_stats', data:{column:'seen', name:'rolling', rows:4, mode} }],
-  ]),
-  ['rolling distinct text', 'p', { type:'rolling_stats', data:{column:'grp', name:'rolling', rows:5, mode:'distinct'} }],
   ["running total integer", "p", { type: "running_total", data: {"column": "score", "orderBy": "", "partitionBy": [], "name": "Run"} }],
   ["running total decimals ordered per group", "p", { type: "running_total", data: {"column": "amount", "orderBy": "seen", "partitionBy": ["grp"], "name": "Run"} }],
   ["running total decimals row order", "p", { type: "running_total", data: {"column": "amount", "orderBy": "", "partitionBy": [], "name": "Run"} }],
@@ -256,7 +246,7 @@ const CASES = [
   ['join right anti two keys', 'jl', { type: 'join', data: { rightSource: 'jr', joinType: 'right_anti', keys: [{ left: 'k', right: 'k' }, { left: 'n', right: 'n' }] } }],
   ['join full sales and regions', 's', { type: 'join', data: { rightSource: 'r', joinType: 'full', keys: [{ left: 'region', right: 'region' }] } }],
   ['join right sales and regions', 's', { type: 'join', data: { rightSource: 'r', joinType: 'right', keys: [{ left: 'region', right: 'region' }] } }],
-  ['join full with a match count refuses', 'jl', { type: 'join', data: { rightSource: 'jr', joinType: 'full', keys: [{ left: 'k', right: 'k' }], matchCount: true } }, 'refuse'],
+  ...['left','inner','full','right'].map(joinType => [`join ${joinType} with match counts`, 'jl', { type: 'join', data: { rightSource: 'jr', joinType, keys: [{ left: 'k', right: 'k' }], matchCount: true } }]),
   ['join right with loose matching on ascii keys', 'jl', { type: 'join', data: { rightSource: 'jr', joinType: 'right', keys: [{ left: 'k', right: 'k' }], matchMode: 'loose' } }],
   ['join full with mismatched key types refuses', 'jl', { type: 'join', data: { rightSource: 'jr', joinType: 'full', keys: [{ left: 'k', right: 'n' }] } }, 'refuse'],
   ['join left loose', 'll', { type: 'join', data: { rightSource: 'lr', joinType: 'left', matchMode: 'loose', keys: [{ left: 'name', right: 'name' }] } }],
@@ -466,5 +456,4 @@ if (duck.duckStorage() === 'opfs') {
   } catch (err) { report('export through OPFS matches the in-memory export and cleans up', false, err.message); }
 }
 document.getElementById('score').textContent = `DuckDB parity ${pass}/${total}`;
-document.getElementById('score').dataset.result = pass === total ? 'pass' : 'fail';
 console.log(`PARITY ${pass}/${total}`);

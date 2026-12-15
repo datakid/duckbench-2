@@ -1,6 +1,6 @@
 import { $, el, clear, put, debounce, modKey, kbd, fmtCount, fmtBytes, fmtMs, fmtAgo, download, copyText, pickFiles, fuzzyScore, setNativeSaver } from '../ui/dom.js';
 import { isDesktop, saveNative, revealNative, pickFolderNative, saveIntoFolder } from './platform.js';
-import { icon, svg, LOGO } from '../ui/icons.js';
+import { icon, svg } from '../ui/icons.js';
 import { modal, confirmDialog, promptDialog, menu, toast, hasOverlay } from '../ui/overlay.js';
 import { Grid } from '../ui/grid.js';
 import { buildForm } from '../ui/forms.js';
@@ -252,55 +252,34 @@ async function openWithDuck(asNewProject) {
 function renderImport() {
   const screen = $('#importScreen');
   clear(screen);
-  const sheet = (cls, tag) => el('span', { class: `dz-sheet ${cls}` }, el('span', { class: 'dz-sheet-tag' }, tag), el('span', { class: 'dz-sheet-lines' }, el('i'), el('i'), el('i')));
-  const waves = el('span', { class: 'dz-waves', 'aria-hidden': 'true' });
-  const curves = Array.from({ length: 33 }, (_, i) => `<path d="M-5 ${56 + i * 5.8} C110 ${64 + i * 3}, 105 ${236 - i * 3}, 260 ${216 + i * 2} S510 ${70 + i * 6}, 710 ${124 - i * 2.8}"/>`);
-  waves.innerHTML = `<svg viewBox="0 0 700 280" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width=".85">${curves.join('')}</svg>`;
-  const drop = el('label', { class: 'drop-zone', tabindex: '0', id: 'dropZone' },
-    waves,
-    el('span', { class: 'dz-art', 'aria-hidden': 'true' }, sheet('dz-s1', 'CSV'), sheet('dz-s2', 'XLSX'), sheet('dz-s3', 'PQ'), el('span', { class: 'dz-icon' }, icon('upload', 20))),
-    el('span', { class: 'dz-text' },
-      el('span', { class: 'drop-title' }, 'Drop files to start'),
-      el('span', { class: 'drop-hint' }, 'or ', el('span', { class: 'drop-link' }, 'browse your computer')),
-      el('span', { class: 'dz-formats' }, ['CSV', 'TSV', 'XLSX', 'JSON', 'JSONL', 'PARQUET'].map(f => el('span', {}, f)))));
+  const drop = el('button', { class: 'pond', type: 'button', id: 'dropZone' },
+    el('img', {src:'pond.svg', alt:'', width:260, height:126}),
+    el('strong', {}, 'Drop files here'),
+    el('span', {class:'formats'}, ['CSV','TSV','XLSX','JSON','JSONL','Parquet'].map(f => el('span',{},f))),
+    el('span', {class:'browse'}, icon('folder',19), 'Browse files'));
   drop.addEventListener('click', async (e) => { e.preventDefault(); const files = await pickDataFiles({ multiple: true }); if (files.length) importFiles(files, { asNewProject: true }); });
-  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); drop.click(); } });
+
   const resume = el('section', { class: 'resume-slot', id: 'resumeCard', hidden: true, 'aria-label': 'Resume session' });
-  const act = (ic, label, hint, fn, id, key) => el('button', { class: 'launch-act', type: 'button', onclick: fn, id: id || null },
-    el('span', { class: 'la-ico' }, icon(ic, 16)),
-    el('span', { class: 'la-text' }, el('span', { class: 'la-label' }, label), el('span', { class: 'la-hint' }, hint)),
-    key ? el('kbd', {}, kbd(key)) : el('span', { class: 'la-go' }, icon('chevron-right', 13)));
-  const st = duck.duckStatus();
-  const brand = el('span', { class: 'launch-mark', 'aria-hidden': 'true' });
-  brand.innerHTML = LOGO;
-  screen.append(el('div', { class: 'launch' },
-    el('header', { class: 'launch-head' },
-      brand,
-      el('div', { class: 'launch-head-text' },
-        el('h2', { class: 'launch-title', id: 'heroTitle' }, 'New project'),
-        el('p', { class: 'launch-sub' }, icon('shield', 12), isDesktop() ? 'Files stay on this computer' : 'Files stay in this tab — nothing is uploaded'))),
+  const act = (ic, label, hint, fn, id) => el('button', { class: 'shortcut', type: 'button', onclick: fn, id: id || null },
+    el('span', { class: 'tile' }, icon(ic, 21)),
+    el('span', {}, el('b', {}, label), el('small', {}, hint)), icon('chevron-right', 15));
+  screen.append(el('div', { class: 'start' },
+    el('header', { class: 'start-row' },
+      el('h2', { id: 'heroTitle' }, 'New project'),
+      el('button',{class:'quiet options', onclick:()=>importWithOptions(true)},icon('settings',16),'Import options')),
     drop,
     resume,
     ui.shared ? el('div', { class: 'launch-note', role: 'status' }, icon('link', 14), el('span', {}, `Shared recipe ready (${ui.shared.recipe.steps.length} steps). Open a file to apply it.`), el('button', { class: 'btn btn-ghost btn-xs', type: 'button', onclick: () => { ui.shared = null; renderImport(); } }, 'Discard')) : null,
-    el('div', { class: 'launch-section' },
-      el('span', { class: 'launch-label' }, 'Or start with'),
-      el('nav', { class: 'launch-acts', 'aria-label': 'Start' },
-        act('table', 'Sample data', 'Two linked tables', loadSample, 'sampleBtn'),
-        act('settings', 'Import options', 'Delimiter, encoding', () => importWithOptions(true)),
-        act('clipboard', 'Open recipe', '.duckbench.json', loadRecipeFile),
-        act('link', 'Recipe link', 'Import a recipe link', openPasteLink, 'linkBtn'),
-        act('layers', 'Batch apply', 'One recipe, many files', openBatch),
-        act('terminal', 'SQL console', 'DuckDB', () => openConsole(), null, '⌘J'),
-        act('database', 'Large file', 'Read in place', () => openWithDuck(true)))),
+    el('div',{class:'start-row quick'},el('h3',{},'Quick start'),el('button',{class:'quiet',onclick:()=>startTour({force:true})},icon('play',14),'Take a tour')),
+    el('nav', { class: 'shortcuts', 'aria-label': 'Quick start' },
+        act('table', 'Sample data', 'Explore two linked tables', loadSample, 'sampleBtn'),
+        act('terminal', 'SQL console', 'Query with DuckDB', () => openConsole()),
+        act('database', 'Large file', 'Read directly from disk', () => openWithDuck(true)),
+        act('clipboard', 'Open recipe', 'Load a saved workflow', loadRecipeFile),
+        act('link', 'Recipe link', 'Paste a shared link', openPasteLink, 'linkBtn'),
+        act('layers', 'Batch apply', 'One recipe, many files', openBatch)),
     recentSection(),
-    el('footer', { class: 'hero-foot' },
-      el('span', { class: `hf-engine is-${st}` }, el('span', { class: 'le-dot' }), engineLabel()),
-      el('span', { class: 'hf-sep' }),
-      el('span', {}, `v2.5${isDesktop() ? ' desktop' : ''}`),
-      el('span', { class: 'hf-sep' }),
-      el('button', { class: 'hf-link', type: 'button', onclick: () => startTour({ force: true }) }, icon('play', 11), 'Tour'),
-      el('span', { class: 'hf-sep' }),
-      el('a', { class: 'hf-link', href: 'tests.html' }, 'Self-test'))));
+    el('footer',{class:'privacy'},icon('shield',15),'Files stay on your device. Nothing is uploaded.')));
   persist.getSession().then((sess) => {
     if (!sess?.json) return;
     let data; try { data = JSON.parse(sess.json); } catch { return; }
@@ -621,7 +600,7 @@ function moveStep(stepId, delta) {
 function renderAll() { renderMast(); renderRibbon(); renderQueries(); renderSteps(); renderToolbar(); renderStatus(); }
 
 function renderMast() {
-  $('#brandMark').innerHTML = LOGO;
+  $('#brandMark').replaceChildren(el('img',{src:'favicon.svg',alt:''}));
   const pn = $('#projectName');
   pn.textContent = store.state.projectName;
   const activeQ = !$('#workbench').hidden ? store.activeQuery() : null;
@@ -646,7 +625,8 @@ function renderMast() {
       btn('save', `Save recipe (${kbd('⌘S')})`, saveRecipe, { cls: 'mast-opt' }),
       btn('clipboard', 'Open recipe', loadRecipeFile, { cls: 'mast-opt' }),
       el('span', { class: 'mast-sep' }));
-  } else nav.append(pill);
+  } else nav.append(pill,el('span',{class:'mast-sep'}));
+  $('#masthead').classList.toggle('home',!inBench);
   const light = document.documentElement.getAttribute('data-theme') === 'light';
   put(nav,
     btn(light ? 'moon' : 'sun', 'Toggle light / dark', toggleTheme),
@@ -665,6 +645,9 @@ function duckMenu(anchor) {
     { label: 'Open large file…', icon: 'database', onClick: () => openWithDuck(!store.state.queries.length) },
     store.activeQuery() ? { label: 'Add SQL step', icon: 'plus', onClick: () => { if ($('#workbench').hidden) return; addStep('sql'); } } : null,
     store.activeQuery() ? { label: 'Summarize this query with DuckDB', icon: 'chart', onClick: () => openSummarize() } : null,
+    '-',
+    { label: 'Engine self-test', icon: 'play', onClick: () => window.open('tests.html','_blank','noopener') },
+    { label: 'DuckDB parity tests', icon: 'database', onClick: () => window.open('parity.html','_blank','noopener') },
     '-',
     { header: `Storage · ${duck.duckStorage() === 'native' ? 'local disk (native engine)' : duck.duckStorage() === 'opfs' ? 'browser disk (OPFS)' : duck.duckStorage() === 'memory' ? 'memory' : duck.opfsAvailable() ? (duck.opfsPreference() ? 'OPFS on next load' : 'memory on next load') : 'memory'}` },
     duck.opfsAvailable() ? { label: duck.opfsPreference() ? 'Keep DuckDB tables in memory' : 'Store DuckDB tables on disk (OPFS)', icon: 'database', onClick: () => { duck.setOpfsPreference(!duck.opfsPreference()); toast(st === 'off' || st === 'failed' ? 'Applies when DuckDB loads' : 'Applies after a reload', { action: st === 'ready' ? 'Reload' : null, onAction: async () => { await saveSessionNow(); location.reload(); } }); } } : null,
@@ -1901,7 +1884,7 @@ function installDesktop() {
   renderMast();
   renderImport();
   $('#importScreen').hidden = false;
-  window.duckbench = { store, client, sql, duck, version: '2.4.0', desktop: isDesktop() };
+  window.duckbench = { store, client, sql, duck, version: '3.0.0', desktop: isDesktop() };
   const params = new URLSearchParams(location.search);
   if (params.has('notour')) prefs.set('tourDone', true);
   if (params.has('demo')) await loadSample();

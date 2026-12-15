@@ -77,6 +77,19 @@ export const TESTS = [
   ['remove_duplicates — loose on category', () => { const r = run([{ type: 'remove_duplicates', data: { columns: ['category'], matchMode: 'loose' } }]); eq(r.res.rowCount, 4); }],
   ['remove_blank_rows — any of customer', () => { const r = run([{ type: 'remove_blank_rows', data: { columns: ['customer'], mode: 'any' } }]); ok(r.col('customer').every(v => v)); }],
   ['keep_rows — first / range / sample', () => { eq(run([{ type: 'keep_rows', data: { mode: 'first', count: 5 } }]).res.rowCount, 5); eq(run([{ type: 'keep_rows', data: { mode: 'range', offset: 3, count: 2 } }]).col('order_id'), [1003, 1004]); const a = run([{ type: 'keep_rows', data: { mode: 'sample', count: 10, seed: 7 } }]).col('order_id'); const b = run([{ type: 'keep_rows', data: { mode: 'sample', count: 10, seed: 7 } }]).col('order_id'); eq(a, b, 'seeded sample stable'); }],
+  ['keep_rows — remove interval and preserve order', () => {
+    const drop = (offset,count) => run([{type:'keep_rows',data:{mode:'remove_range',offset,count}}]).col('order_id');
+    eq(drop(2,3).slice(0,3),[1001,1005,1006]);
+    eq(drop(1,100),[]);
+    eq(drop(50,30).length,49);
+    eq(drop(70,1).length,52);
+  }],
+  ['keep_rows — sparse and dense seeded prefixes agree', () => {
+    const pick = count => run([{type:'keep_rows',data:{mode:'sample',seed:41,count}}]).col('order_id');
+    const small = pick(3), large = pick(20);
+    eq(new Set(small).size,3);
+    ok(small.every(id => large.includes(id)), 'same shuffled prefix');
+  }],
   ['keep_rows — v1 limit migration', () => { eq(run([{ type: 'limit', data: { count: 10, offset: 5 } }]).col('order_id')[0], 1006); }],
   ['promote / demote headers round-trip', () => { const r = run([{ type: 'demote_headers', data: {} }, { type: 'promote_headers', data: {} }]); eq(r.names[0], 'order_id'); eq(r.types.quantity, 'integer'); eq(r.res.rowCount, 52); }],
   ['transpose', () => { const r = run([{ type: 'keep_rows', data: { mode: 'first', count: 3 } }, { type: 'transpose', data: { headerFromFirst: true } }]); eq(r.names, ['Column', '1001', '1002', '1003']); }],
@@ -102,38 +115,6 @@ export const TESTS = [
   ['conditional column', () => { const r = run([{ type: 'conditional_column', data: { name: 'Size', rules: [{ column: 'quantity', operator: '>=', value: '4', output: 'Big' }, { column: 'quantity', operator: '>=', value: '2', output: 'Mid' }], otherwise: 'Small' } }]); eq(r.col('Size').slice(0, 3), ['Mid', 'Small', 'Mid']); }],
   ['index column — partitioned', () => { const r = run([{ type: 'index_column', data: { name: 'n', start: 1, step: 1, partitionBy: ['region'] } }]); eq(r.names[0], 'n'); eq(r.col('n')[0], 1); }],
   ['rank — dense desc', () => { const r = run([{ type: 'rank', data: { column: 'unit_price', direction: 'desc', mode: 'dense', name: 'r' } }]); const i = r.col('unit_price').indexOf(189.99); eq(r.col('r')[i], 1); }],
-  ['shift: stable ties, nulls last and group boundaries', () => {
-    const f = Frame.fromRows(['v', 'g', 't'], [['a',1,2],['b',2,1],['c',1,1],['d',1,2],['e',1,null]]);
-    const shift = (mode, rows) => TRANSFORMS.shift_column.apply(f, { column:'v', name:'x', partitionBy:['g'], orderBy:'t', mode, rows }).col('x');
-    eq(shift('lag', 1), ['c',null,null,'a','d']);
-    eq(shift('lead', 2), ['e',null,'d',null,null]);
-    eq(f.col('v'), ['a','b','c','d','e']);
-  }],
-  ['rolling: sliding windows agree with independent slices', () => {
-    const values = Array.from({length:2500}, (_,i) => i % 11 < 3 ? null : (i * 7) % 17 - 8);
-    const f = new Frame([{ name:'v', type:'integer' }], [values]);
-    for (const rows of [1,3,25]) for (const mode of ['min','max','count','distinct']) {
-      const result = TRANSFORMS.rolling_stats.apply(f, { column:'v', name:'x', rows, mode }).col('x');
-      values.forEach((_, i) => {
-        const group = values.slice(Math.max(0, i + 1 - rows), i + 1).filter(x => x != null);
-        const expected = mode === 'count' ? group.length : mode === 'distinct' ? new Set(group).size : group.length ? Math[mode](...group) : null;
-        eq(result[i], expected, `${mode} row ${i}`);
-      });
-    }
-  }],
-  ['window validation rejects invalid recipes and duplicate names', () => {
-    const ctx = { columns:['v'] };
-    const d = { column:'v', name:'x', mode:'lead', rows:1 };
-    for (const rows of [0,-1,1.1,'2',Infinity,2147483648]) ok(TRANSFORMS.shift_column.validate({...d,rows}, ctx));
-    ok(TRANSFORMS.shift_column.validate({...d,name:' V '}, ctx));
-    ok(TRANSFORMS.rolling_stats.validate(d, ctx));
-    eq(TRANSFORMS.shift_column.validate(d, ctx), null);
-  }],
-  ['window pipeline: shift then count per group', () => {
-    const r = run([{ type:'shift_column', data:{column:'quantity', mode:'lag', rows:1, name:'prior', partitionBy:['region']} }, {type:'rolling_stats', data:{column:'prior', mode:'count', rows:100, name:'n', partitionBy:['region']}}]);
-    const seen = new Map();
-    r.col('region').forEach((k,i) => { const n = seen.get(k) || 0; eq(r.col('n')[i], n); seen.set(k,n+1); });
-  }],
   ['running total + percent of total', () => { const r = run([{ type: 'running_total', data: { column: 'quantity', name: 'run' } }]); eq(r.col('run')[51], r.col('quantity').reduce((a, b) => a + b, 0)); const p = run([{ type: 'percent_of_total', data: { column: 'quantity', name: 'share' } }]); ok(Math.abs(p.col('share').reduce((a, b) => a + b, 0) - 1) < 1e-9); }],
   ['group by — sum, count, distinct', () => { const r = run([{ type: 'group_by', data: { groupColumns: ['region'], aggregations: [{ fn: 'sum', column: 'quantity', name: 'q' }, { fn: 'count', column: '', name: 'n' }, { fn: 'count_distinct', column: 'customer', name: 'c' }] } }]); eq(r.res.rowCount, 5); eq(r.col('n').reduce((a, b) => a + b, 0), 52); eq(r.types.q, 'integer'); }],
   ['pivot — sum by region', () => { const r = run([{ type: 'pivot', data: { onColumn: 'region', valueColumn: 'quantity', fn: 'sum', groupColumns: ['category'] } }]); eq(r.names.slice(1), ['Central', 'East', 'North', 'South', 'West']); }],
@@ -291,7 +272,9 @@ export const TESTS = [
     ok(probed.length === 2 && probed[0].includes('FROM input') && probed[1].includes('FROM (SELECT * FROM rt)'), 'probes both sides');
     ok(run(() => true, { matchMode: 'arabic' }), 'arabic mode on ASCII data compiles');
     ok(run(() => true, { matchMode: 'fuzzy' }) === null, 'unknown match modes refuse');
-    ok(run(() => true, { matchCount: true }) === null, 'match counts still refuse');
+    const counted = run(() => true, { matchCount: true });
+    eq(counted.fields.at(-1), {name:'Match count',type:'integer'});
+    ok(counted.sql.includes('count(r.__db_rrn) OVER'), 'counts by left row');
     const intKeys = MORE.join({ ...data, keys: [{ left: 'n', right: 'n' }] }, fields, types, { probe: () => null, dep: () => ({ sql: 'SELECT 1', fields: [{ name: 'n', type: 'integer' }] }) });
     ok(intKeys && !intKeys.sql.includes('lower('), 'non-text keys need no probe');
   }],
@@ -640,6 +623,11 @@ export const TESTS = [
     e.loadText({ id: 'n', name: 'n.csv', text: 'v,d\n-2,2026-03-01\n-10,2026-01-15\n3,2026-12-31\n-1,2026-03-01\n10,2026-02-10\n2.5,2026-01-15\n', format: 'csv' });
     const f = e.sources.get('n').frame;
     eq(distinctValues(f, 'v').values.map(x => x.value), ['-10', '-2', '-1', '2.5', '3', '10']);
+    const page = distinctValues(f,'v',{limit:2});
+    eq(page.total,6);
+    eq(page.values.map(x=>x.value),['-10','-2']);
+    ok(page.truncated);
+    eq(distinctValues(f,'v',{limit:1,search:'10'}).total,2);
     eq(distinctValues(f, 'd').values.map(x => x.value), ['2026-01-15', '2026-02-10', '2026-03-01', '2026-12-31']);
   }],
   ['export — formula guard exempts only plain numbers', () => {

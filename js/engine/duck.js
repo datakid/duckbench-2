@@ -380,26 +380,22 @@ export function intervalColumn(vec, n) {
   return out;
 }
 
-function convertVector(vec, f, n) {
-  if (!vec) return new Array(n).fill(null);
-  if (f.arrow.startsWith('interval<month_day_nano') && Array.isArray(vec.data)) return intervalColumn(vec, n);
+function writeVector(vec, f, n, out, offset) {
+  if (!vec) return out.fill(null, offset, offset + n);
+  if (f.arrow.startsWith('interval<month_day_nano') && Array.isArray(vec.data)) {
+    const values = intervalColumn(vec,n);
+    for (let r = 0; r < n; r++) out[offset + r] = values[r];
+    return;
+  }
   if ((f.type === 'number' || f.type === 'integer') && !vec.nullCount && !f.arrow.startsWith('decimal') && typeof vec.toArray === 'function') {
     const arr = vec.toArray();
     if (arr && arr.length >= n && typeof arr[0] !== 'object') {
-      const out = new Array(n);
-      if (typeof arr[0] === 'bigint') for (let r = 0; r < n; r++) out[r] = Number(arr[r]);
-      else for (let r = 0; r < n; r++) out[r] = arr[r];
-      return out;
+      if (typeof arr[0] === 'bigint') for (let r = 0; r < n; r++) out[offset + r] = Number(arr[r]);
+      else for (let r = 0; r < n; r++) out[offset + r] = arr[r];
+      return;
     }
   }
-  const out = new Array(n);
-  for (let r = 0; r < n; r++) out[r] = convertValue(vec.get(r), f);
-  return out;
-}
-
-function convertBatch(batch, fields, limit = Infinity) {
-  const n = Math.min(batch.numRows, limit);
-  return fields.map((f, i) => convertVector(batch.getChildAt(i), f, n));
+  for (let r = 0; r < n; r++) out[offset + r] = convertValue(vec.get(r), f);
 }
 
 export async function runQuery(sql, { maxRows = Infinity } = {}) {
@@ -410,14 +406,14 @@ export async function runQuery(sql, { maxRows = Infinity } = {}) {
   const res = await s.conn.query(limited);
   const fields = res.schema.fields.map(fieldInfo);
   for (const c of unsafeIntColumns(res, fields)) fields[c] = { ...fields[c], type: 'text', exactInt: true };
-  const cols = fields.map(() => []);
+  const capacity = Math.min(res.numRows, Math.floor(maxRows));
+  const cols = fields.map(() => new Array(capacity));
   let n = 0, truncated = false;
   for (const batch of res.batches) {
     const room = maxRows - n;
     if (room <= 0) { if (batch.numRows) truncated = true; break; }
     const take = Math.min(batch.numRows, room);
-    const conv = convertBatch(batch, fields, take);
-    for (let c = 0; c < conv.length; c++) { const target = cols[c], src = conv[c]; for (let r = 0; r < src.length; r++) target.push(src[r]); }
+    for (let c = 0; c < fields.length; c++) writeVector(batch.getChildAt(c), fields[c], take, cols[c], n);
     n += take;
     if (batch.numRows > take) { truncated = true; break; }
   }

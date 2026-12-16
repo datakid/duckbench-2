@@ -125,13 +125,10 @@ async function fetchNativeExtension() {
 function ensureIcons() {
   const icons = join(desktop, 'src-tauri/icons');
   const needed = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.icns', 'icon.ico'];
-  const source = readFileSync(join(desktop, 'app-icon.svg'));
-  const stamp = join(icons, '.source.svg');
-  if (needed.every(f => existsSync(join(icons, f))) && existsSync(stamp) && readFileSync(stamp).equals(source)) return;
+  if (needed.every(f => existsSync(join(icons, f)))) return;
   const bin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const r = spawnSync(bin, ['tauri', 'icon', 'app-icon.svg'], { cwd: desktop, stdio: 'inherit', shell: process.platform === 'win32' });
   if (r.status !== 0 || !needed.every(f => existsSync(join(icons, f)))) fail('could not generate app icons (npx tauri icon app-icon.svg)');
-  writeFileSync(stamp, source);
 }
 
 function sizeOf(dir) {

@@ -1,8 +1,15 @@
-# Duckbench
+<p align="center"><img src="images/duckbench-logo.png" alt="Duckbench logo" width="96"></p>
+
+<h1 align="center">Duckbench</h1>
 
 A data-prep workbench that runs entirely on your machine. Clean, reshape, join and export CSV, Excel, JSON and Parquet files with visual steps or SQL. Nothing is uploaded: files are processed in the browser tab or in the desktop app.
 
-![Duckbench showing a sales table, the ribbon and the applied steps](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/dark.png">
+  <img src="images/screenshots/light.png" alt="Duckbench showing a sales table, the ribbon and the applied steps">
+</picture>
+
+<p align="center"><img src="images/screenshots/start.png" alt="Duckbench start screen" width="75%"></p>
 
 **Try it:** https://duckbench2.vercel.app · **Desktop:** in preview, see [Desktop](#desktop), with an optional [native DuckDB build](#native-duckdb-build-windows)
 

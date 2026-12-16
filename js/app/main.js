@@ -1,7 +1,6 @@
 import { $, el, clear, put, debounce, modKey, kbd, fmtCount, fmtBytes, fmtMs, fmtAgo, download, copyText, pickFiles, fuzzyScore, setNativeSaver } from '../ui/dom.js';
 import { isDesktop, saveNative, revealNative, pickFolderNative, saveIntoFolder } from './platform.js';
 import { icon, svg } from '../ui/icons.js';
-const VERSION = '3.0.0';
 import { modal, confirmDialog, promptDialog, menu, toast, hasOverlay } from '../ui/overlay.js';
 import { Grid } from '../ui/grid.js';
 import { buildForm } from '../ui/forms.js';
@@ -31,6 +30,7 @@ const xlsx = makeXlsxRpc();
 const sql = createSqlRunner(client, { onStatus: () => renderMast() });
 const LARGE_FILE_BYTES = 1024 * 1024 * 1024;
 const DUCK_PREVIEW_ROWS = 1_000_000;
+const APP_VERSION = '3.0.0';
 const SHARE_BASE_URL = 'https://duckbench2.vercel.app/';
 const duckFiles = new Map();
 
@@ -263,7 +263,7 @@ function renderImport() {
   const resume = el('section', { class: 'resume-slot', id: 'resumeCard', hidden: true, 'aria-label': 'Resume session' });
   const act = (ic, label, hint, fn, id) => el('button', { class: 'shortcut', type: 'button', onclick: fn, id: id || null },
     el('span', { class: 'tile' }, icon(ic, 21)),
-    el('span', {}, el('b', {}, label), el('small', {}, hint)), icon('chevron-right', 15));
+    el('span', {}, el('b', {}, label), el('small', {}, ...[].concat(hint))), icon('chevron-right', 15));
   screen.append(el('div', { class: 'start' },
     el('header', { class: 'start-row' },
       el('h2', { id: 'heroTitle' }, 'New project'),
@@ -274,13 +274,13 @@ function renderImport() {
     el('div',{class:'start-row quick'},el('h3',{},'Quick start'),el('button',{class:'quiet',onclick:()=>startTour({force:true})},icon('play',14),'Take a tour')),
     el('nav', { class: 'shortcuts', 'aria-label': 'Quick start' },
         act('table', 'Sample data', 'Explore two linked tables', loadSample, 'sampleBtn'),
-        act('terminal', 'SQL console', `DuckDB · ${kbd('⌘J')}`, () => openConsole()),
+        act('terminal', 'SQL console', ['Query with DuckDB ', el('kbd', {}, kbd('⌘J'))], () => openConsole()),
         act('database', 'Large file', 'Read directly from disk', () => openWithDuck(true)),
         act('clipboard', 'Open recipe', 'Load a saved workflow', loadRecipeFile),
         act('link', 'Recipe link', 'Paste a shared link', openPasteLink, 'linkBtn'),
         act('layers', 'Batch apply', 'One recipe, many files', openBatch)),
     recentSection(),
-    el('footer',{class:'privacy'},icon('shield',15),'Files stay on your device. Nothing is uploaded.')));
+    el('footer',{class:'privacy'},icon('shield',15),'Files stay on your device. Nothing is uploaded.',el('span',{class:'build'},`v${APP_VERSION}${isDesktop() ? ' desktop' : ''}`))));
   persist.getSession().then((sess) => {
     if (!sess?.json) return;
     let data; try { data = JSON.parse(sess.json); } catch { return; }
@@ -601,7 +601,6 @@ function moveStep(stepId, delta) {
 function renderAll() { renderMast(); renderRibbon(); renderQueries(); renderSteps(); renderToolbar(); renderStatus(); }
 
 function renderMast() {
-  $('.brand-name').dataset.version = `v${VERSION}${isDesktop() ? ' desktop' : ''}`;
   $('#brandMark').replaceChildren(el('img',{src:'favicon.svg',alt:''}));
   const pn = $('#projectName');
   pn.textContent = store.state.projectName;
@@ -1886,7 +1885,7 @@ function installDesktop() {
   renderMast();
   renderImport();
   $('#importScreen').hidden = false;
-  window.duckbench = { store, client, sql, duck, version: VERSION, desktop: isDesktop() };
+  window.duckbench = { store, client, sql, duck, version: APP_VERSION, desktop: isDesktop() };
   const params = new URLSearchParams(location.search);
   if (params.has('notour')) prefs.set('tourDone', true);
   if (params.has('demo')) await loadSample();

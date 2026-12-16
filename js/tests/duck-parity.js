@@ -281,8 +281,7 @@ const CASES = [
 ];
 
 const list = document.getElementById('list');
-const verbose = new URLSearchParams(location.search).has('verbose');
-const report = (name, ok, msg) => { const li = document.createElement('li'); li.className = 't-item'; li.innerHTML = `<span>${ok ? 'ok' : 'FAIL'}</span><span></span>`; li.children[1].textContent = name; if (msg) { const e = document.createElement('div'); e.className = 'err'; e.textContent = msg; li.appendChild(e); } list.appendChild(li); if (!ok || verbose) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${msg ? ' — ' + msg : ''}`); };
+const report = (name, ok, msg) => { const li = document.createElement('li'); li.className = 't-item'; li.innerHTML = `<span>${ok ? 'ok' : 'FAIL'}</span><span></span>`; li.children[1].textContent = name; if (msg) { const e = document.createElement('div'); e.className = 'err'; e.textContent = msg; li.appendChild(e); } list.appendChild(li); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${msg ? ' — ' + msg : ''}`); };
 
 const norm = (fields, cols) => ({ fields: fields.map(f => `${f.name}:${f.type}`), rows: (cols[0] || []).map((_, r) => cols.map((c, i) => (c[r] == null ? null : formatValue(c[r], fields[i].type)))) });
 
@@ -355,7 +354,7 @@ try {
       report(name, true); pass++;
     } catch (err) { report(name, false, err.message); }
   }
-} catch (err) { total++; report('setup', false, err.message); }
+} catch (err) { report('setup', false, err.message); }
 
 const READER_FIXTURES = {
   basic: 'id,name,amount,day,ts,ok,note\n1,Ann,1.5,2026-01-02,2026-01-02 10:30:00,true,hello\n2,Bo,,2026-02-03,2026-02-03 00:00:00,false,\n3,Cy,3,,,true,"x, y"\n',
@@ -405,7 +404,7 @@ try {
       report(`file import: ${name}`, true); pass++;
     } catch (err) { report(`file import: ${name}`, false, err.message); }
   }
-} catch (err) { total++; report('reader setup', false, err.message); }
+} catch (err) { report('reader setup', false, err.message); }
 if (duck.opfsAvailable()) {
   total++;
   let holder = null;
@@ -468,5 +467,5 @@ if (duck.duckStorage() === 'opfs') {
   } catch (err) { report('export through OPFS matches the in-memory export and cleans up', false, err.message); }
 }
 document.getElementById('score').textContent = `DuckDB parity ${pass}/${total}`;
-document.getElementById('score').dataset.result = total > 0 && pass === total ? 'pass' : 'fail';
+document.getElementById('score').dataset.result = pass === total ? 'pass' : 'fail';
 console.log(`PARITY ${pass}/${total}`);

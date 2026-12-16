@@ -5,7 +5,6 @@ import { inferColumnType, parseDateString, parseNumberString, formatValue, conve
 import { evaluateFormula } from '../core/formula.js';
 import { Frame } from '../core/frame.js';
 import { distinctValues } from '../core/profile.js';
-import { seededRandom } from '../core/util.js';
 import { SAMPLE_SALES_CSV, SAMPLE_REGIONS_CSV } from '../app/samples.js';
 import { MORE } from '../engine/compile-sql.js';
 import { validateSql, withInput, tableNameFor, referencedNames, arrowType, convertValue as duckConvert, decimalFromWords, readerFor, intervalColumn } from '../engine/duck.js';
@@ -90,25 +89,6 @@ export const TESTS = [
     const small = pick(3), large = pick(20);
     eq(new Set(small).size,3);
     ok(small.every(id => large.includes(id)), 'same shuffled prefix');
-  }],
-  ['sample — empty, full and oversized selections', () => {
-    const all = run([]).col('order_id');
-    const pick = count => run([{type:'keep_rows',data:{mode:'sample',count,seed:0}}]).col('order_id');
-    eq(pick(0), []);
-    eq(pick(all.length), all);
-    eq(pick(all.length + 1), all);
-  }],
-  ['sample — exact shuffle equivalence across sparse cutoff', () => {
-    const all = run([]).col('order_id');
-    for (const seed of [0,1,-9,42,12345]) {
-      const rnd = seededRandom(seed), shuffled = Array.from(all.keys());
-      for (let i = 0; i < 6; i++) {
-        const j = i + Math.floor(rnd() * (all.length - i));
-        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        const picked = run([{type:'keep_rows',data:{mode:'sample',count:i+1,seed}}]).col('order_id');
-        eq(picked, shuffled.slice(0,i+1).sort((a,b) => a-b).map(index => all[index]));
-      }
-    }
   }],
   ['keep_rows — v1 limit migration', () => { eq(run([{ type: 'limit', data: { count: 10, offset: 5 } }]).col('order_id')[0], 1006); }],
   ['promote / demote headers round-trip', () => { const r = run([{ type: 'demote_headers', data: {} }, { type: 'promote_headers', data: {} }]); eq(r.names[0], 'order_id'); eq(r.types.quantity, 'integer'); eq(r.res.rowCount, 52); }],

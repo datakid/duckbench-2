@@ -15,7 +15,7 @@ export function mayCompile(step) {
   const d = step.data || {};
   switch (step.type) {
     case 'filter': return (d.mode === 'rules' || d.mode === 'values' || !d.mode) && !d.loose;
-    case 'keep_rows': return d.mode === 'first' || d.mode === 'range' || d.mode === 'remove_first';
+    case 'keep_rows': return ['first','range','remove_first','last','remove_last','every','remove_range'].includes(d.mode);
     case 'remove_duplicates': return !d.matchMode || ['exact', 'loose', 'arabic'].includes(d.matchMode);
     default: return true;
   }
@@ -160,7 +160,20 @@ const COMPILERS = {
 
   keep_rows(d, fields) {
     const n = Math.max(0, Math.floor(Number(d.count) || 0));
+    if (!Number.isSafeInteger(n)) return null;
     if (d.mode === 'first') return { sql: `SELECT * FROM input LIMIT ${n}`, fields };
+    if (['last','remove_last','every','remove_range'].includes(d.mode)) {
+      if (!n) return { sql: d.mode === 'last' ? 'SELECT * FROM input LIMIT 0' : 'SELECT * FROM input', fields };
+      if (fields.some(f => /^__db_(pos|size)$/i.test(f.name))) return null;
+      const tail = d.mode === 'last' || d.mode === 'remove_last';
+      const offset = Math.max(1,Math.floor(Number(d.offset) || 1));
+      if (!tail && d.mode === 'remove_range' && !Number.isSafeInteger(offset + n)) return null;
+      const condition = tail ? `__db_pos ${d.mode === 'last' ? '>' : '<='} __db_size - ${n}`
+        : d.mode === 'every' ? `(__db_pos - 1) % ${n} = 0`
+        : `__db_pos < ${offset} OR __db_pos >= ${offset+n}`;
+      const size = tail ? ', count(*) OVER () AS __db_size' : '';
+      return { sql: `SELECT ${fields.map(f => qi(f.name)).join(', ')} FROM (SELECT *, row_number() OVER () AS __db_pos${size} FROM input) numbered WHERE ${condition} ORDER BY __db_pos`, fields };
+    }
     if (d.mode === 'remove_first') return { sql: `SELECT * FROM input OFFSET ${n}`, fields };
     if (d.mode === 'range') return { sql: `SELECT * FROM input LIMIT ${n} OFFSET ${Math.max(0, (Number(d.offset) || 1) - 1)}`, fields };
     return null;

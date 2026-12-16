@@ -77,6 +77,19 @@ export const TESTS = [
   ['remove_duplicates — loose on category', () => { const r = run([{ type: 'remove_duplicates', data: { columns: ['category'], matchMode: 'loose' } }]); eq(r.res.rowCount, 4); }],
   ['remove_blank_rows — any of customer', () => { const r = run([{ type: 'remove_blank_rows', data: { columns: ['customer'], mode: 'any' } }]); ok(r.col('customer').every(v => v)); }],
   ['keep_rows — first / range / sample', () => { eq(run([{ type: 'keep_rows', data: { mode: 'first', count: 5 } }]).res.rowCount, 5); eq(run([{ type: 'keep_rows', data: { mode: 'range', offset: 3, count: 2 } }]).col('order_id'), [1003, 1004]); const a = run([{ type: 'keep_rows', data: { mode: 'sample', count: 10, seed: 7 } }]).col('order_id'); const b = run([{ type: 'keep_rows', data: { mode: 'sample', count: 10, seed: 7 } }]).col('order_id'); eq(a, b, 'seeded sample stable'); }],
+  ['keep_rows — remove interval and preserve order', () => {
+    const drop = (offset,count) => run([{type:'keep_rows',data:{mode:'remove_range',offset,count}}]).col('order_id');
+    eq(drop(2,3).slice(0,3),[1001,1005,1006]);
+    eq(drop(1,100),[]);
+    eq(drop(50,30).length,49);
+    eq(drop(70,1).length,52);
+  }],
+  ['keep_rows — sparse and dense seeded prefixes agree', () => {
+    const pick = count => run([{type:'keep_rows',data:{mode:'sample',seed:41,count}}]).col('order_id');
+    const small = pick(3), large = pick(20);
+    eq(new Set(small).size,3);
+    ok(small.every(id => large.includes(id)), 'same shuffled prefix');
+  }],
   ['keep_rows — v1 limit migration', () => { eq(run([{ type: 'limit', data: { count: 10, offset: 5 } }]).col('order_id')[0], 1006); }],
   ['promote / demote headers round-trip', () => { const r = run([{ type: 'demote_headers', data: {} }, { type: 'promote_headers', data: {} }]); eq(r.names[0], 'order_id'); eq(r.types.quantity, 'integer'); eq(r.res.rowCount, 52); }],
   ['transpose', () => { const r = run([{ type: 'keep_rows', data: { mode: 'first', count: 3 } }, { type: 'transpose', data: { headerFromFirst: true } }]); eq(r.names, ['Column', '1001', '1002', '1003']); }],
@@ -291,7 +304,9 @@ export const TESTS = [
     ok(probed.length === 2 && probed[0].includes('FROM input') && probed[1].includes('FROM (SELECT * FROM rt)'), 'probes both sides');
     ok(run(() => true, { matchMode: 'arabic' }), 'arabic mode on ASCII data compiles');
     ok(run(() => true, { matchMode: 'fuzzy' }) === null, 'unknown match modes refuse');
-    ok(run(() => true, { matchCount: true }) === null, 'match counts still refuse');
+    const counted = run(() => true, { matchCount: true });
+    eq(counted.fields.at(-1), {name:'Match count',type:'integer'});
+    ok(counted.sql.includes('count(r.__db_rrn) OVER'), 'counts by left row');
     const intKeys = MORE.join({ ...data, keys: [{ left: 'n', right: 'n' }] }, fields, types, { probe: () => null, dep: () => ({ sql: 'SELECT 1', fields: [{ name: 'n', type: 'integer' }] }) });
     ok(intKeys && !intKeys.sql.includes('lower('), 'non-text keys need no probe');
   }],
@@ -640,6 +655,11 @@ export const TESTS = [
     e.loadText({ id: 'n', name: 'n.csv', text: 'v,d\n-2,2026-03-01\n-10,2026-01-15\n3,2026-12-31\n-1,2026-03-01\n10,2026-02-10\n2.5,2026-01-15\n', format: 'csv' });
     const f = e.sources.get('n').frame;
     eq(distinctValues(f, 'v').values.map(x => x.value), ['-10', '-2', '-1', '2.5', '3', '10']);
+    const page = distinctValues(f,'v',{limit:2});
+    eq(page.total,6);
+    eq(page.values.map(x=>x.value),['-10','-2']);
+    ok(page.truncated);
+    eq(distinctValues(f,'v',{limit:1,search:'10'}).total,2);
     eq(distinctValues(f, 'd').values.map(x => x.value), ['2026-01-15', '2026-02-10', '2026-03-01', '2026-12-31']);
   }],
   ['export — formula guard exempts only plain numbers', () => {

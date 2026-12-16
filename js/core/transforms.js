@@ -386,19 +386,23 @@ def('keep_rows', {
   params: [
     { key: 'mode', type: 'enum', label: 'Action', default: 'first', options: [
       { value: 'first', label: 'Keep first N rows' }, { value: 'last', label: 'Keep last N rows' },
-      { value: 'range', label: 'Keep a range of rows' }, { value: 'remove_first', label: 'Remove first N rows' },
+      { value: 'range', label: 'Keep a range of rows' }, { value: 'remove_range', label: 'Remove a range of rows' }, { value: 'remove_first', label: 'Remove first N rows' },
       { value: 'remove_last', label: 'Remove last N rows' }, { value: 'every', label: 'Keep every Nth row' },
       { value: 'sample', label: 'Random sample of N rows' },
     ] },
-    { key: 'offset', type: 'number', label: 'Starting at row', default: 1, min: 1, visible: (d) => d.mode === 'range' },
+    { key: 'offset', type: 'number', label: 'Starting at row', default: 1, min: 1, visible: (d) => d.mode === 'range' || d.mode === 'remove_range' },
     { key: 'count', type: 'number', label: 'N', default: 100, min: 0 },
     { key: 'seed', type: 'number', label: 'Random seed', default: 42, visible: (d) => d.mode === 'sample' },
   ],
   migrate(d) { return d.mode ? d : { mode: 'range', offset: (Number(d.offset) || 0) + 1, count: d.count }; },
-  validate(d) { return Number(d.count) >= 0 ? null : 'Enter how many rows.'; },
+  validate(d) {
+    if (!Number.isSafeInteger(Number(d.count)) || Number(d.count) < 0) return 'Enter a non-negative whole number.';
+    if (['range','remove_range'].includes(d.mode) && (!Number.isSafeInteger(Number(d.offset)) || Number(d.offset) < 1)) return 'Enter a starting row of 1 or more.';
+    return null;
+  },
   summary(d) {
     const n = Number(d.count) || 0;
-    return { first: `first ${n}`, last: `last ${n}`, range: `rows ${d.offset}–${(Number(d.offset) || 1) + n - 1}`, remove_first: `drop first ${n}`, remove_last: `drop last ${n}`, every: `every ${n}th`, sample: `sample ${n}` }[d.mode];
+    return { first: `first ${n}`, last: `last ${n}`, range: `rows ${d.offset}–${(Number(d.offset) || 1) + n - 1}`, remove_range: `drop ${n} from row ${d.offset}`, remove_first: `drop first ${n}`, remove_last: `drop last ${n}`, every: `every ${n}th`, sample: `sample ${n}` }[d.mode];
   },
   apply(frame, d) {
     const n = Math.max(0, Math.floor(Number(d.count) || 0));
@@ -407,15 +411,35 @@ def('keep_rows', {
       case 'first': return frame.slice(0, n);
       case 'last': return frame.slice(Math.max(0, total - n), total);
       case 'range': { const s = Math.max(0, (Number(d.offset) || 1) - 1); return frame.slice(s, s + n); }
+      case 'remove_range': {
+        const start = Math.max(0, Math.floor(Number(d.offset) || 1) - 1);
+        if (!n || start >= total) return frame;
+        if (!start) return frame.slice(n,total);
+        if (start + n >= total) return frame.slice(0,start);
+        const rows = new Uint32Array(total - n);
+        for (let i = 0; i < rows.length; i++) rows[i] = i < start ? i : i + n;
+        return frame.take(rows);
+      }
       case 'remove_first': return frame.slice(n, total);
       case 'remove_last': return frame.slice(0, Math.max(0, total - n));
       case 'every': { if (n < 1) return frame; const idx = []; for (let i = 0; i < total; i += n) idx.push(i); return frame.take(idx); }
       case 'sample': {
         if (n >= total) return frame;
         const rnd = seededRandom(d.seed ?? 42);
-        const idx = Array.from({ length: total }, (_, i) => i);
+        if (n * 16 < total) {
+          const swaps = new Map(), rows = new Uint32Array(n);
+          for (let i = 0; i < n; i++) {
+            const j = i + Math.floor(rnd() * (total - i));
+            rows[i] = swaps.get(j) ?? j;
+            if (j !== i) swaps.set(j, swaps.get(i) ?? i);
+            swaps.delete(i);
+          }
+          return frame.take(rows.sort());
+        }
+        const idx = new Uint32Array(total);
+        for (let i = 0; i < total; i++) idx[i] = i;
         for (let i = 0; i < n; i++) { const j = i + Math.floor(rnd() * (total - i)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
-        return frame.take(idx.slice(0, n).sort((a, b) => a - b));
+        return frame.take(idx.subarray(0,n).sort());
       }
     }
     return frame;
@@ -1583,36 +1607,53 @@ def('join', {
     const mode = d.matchMode || 'exact';
     const lcols = lk.map(c => frame.col(c)), ltypes = lk.map(c => frame.typeOf(c));
     const rcols = rk.map(c => right.col(c)), rtypes = rk.map(c => right.typeOf(c));
-    const index = new Map();
-    for (let r = 0; r < right.rowCount; r++) {
-      const k = compositeKey(rcols, r, mode, rtypes);
-      if (k == null) continue;
-      let a = index.get(k); if (!a) { a = []; index.set(k, a); } a.push(r);
-    }
     const jt = d.joinType || 'left';
-    const leftMatches = new Array(frame.rowCount);
-    const rightMatched = jt === 'right' || jt === 'full' || jt === 'right_anti' ? new Uint8Array(right.rowCount) : null;
-    for (let r = 0; r < frame.rowCount; r++) {
-      const k = compositeKey(lcols, r, mode, ltypes);
-      const m = k == null ? null : index.get(k) || null;
-      leftMatches[r] = m;
-      if (m && rightMatched) for (const x of m) rightMatched[x] = 1;
+    const reverse = jt === 'right' || jt === 'right_anti';
+    const build = reverse ? frame : right, probe = reverse ? right : frame;
+    const leftKey = i => compositeKey(lcols, i, mode, ltypes);
+    const rightKey = i => compositeKey(rcols, i, mode, rtypes);
+    const buildKey = reverse ? leftKey : rightKey, probeKey = reverse ? rightKey : leftKey;
+    if (['left_semi','left_anti','right_anti'].includes(jt)) {
+      const keys = new Set();
+      for (let i = 0; i < build.rowCount; i++) {
+        const k = buildKey(i);
+        if (k != null) keys.add(k);
+      }
+      if (!reverse) return frame.filterRows(i => keys.has(probeKey(i)) === (jt === 'left_semi'));
+      const rows = [];
+      for (let i = 0; i < right.rowCount; i++) if (!keys.has(rightKey(i))) rows.push(i);
+      const out = right.take(rows);
+      out.rid = null;
+      return out;
     }
-    if (jt === 'left_semi') return frame.filterRows(r => !!leftMatches[r]);
-    if (jt === 'left_anti') return frame.filterRows(r => !leftMatches[r]);
-    if (jt === 'right_anti') { const idx = []; for (let r = 0; r < right.rowCount; r++) if (!rightMatched[r]) idx.push(r); const t = right.take(idx); t.rid = null; return t; }
-    const li = [], ri = [];
-    for (let r = 0; r < frame.rowCount; r++) {
-      const m = leftMatches[r];
-      if (m) for (const x of m) { li.push(r); ri.push(x); }
-      else if (jt === 'left' || jt === 'full') { li.push(r); ri.push(-1); }
+    const index = new Map();
+    const next = new Uint32Array(build.rowCount);
+    for (let i = build.rowCount - 1; i >= 0; i--) {
+      const k = buildKey(i);
+      if (k == null) continue;
+      next[i] = index.get(k) || 0;
+      index.set(k,i + 1);
     }
-    if (jt === 'right') {
-      li.length = 0; ri.length = 0;
-      const byRight = new Map();
-      for (let r = 0; r < frame.rowCount; r++) if (leftMatches[r]) for (const x of leftMatches[r]) { let a = byRight.get(x); if (!a) { a = []; byRight.set(x, a); } a.push(r); }
-      for (let x = 0; x < right.rowCount; x++) { const a = byRight.get(x); if (a) for (const r of a) { li.push(r); ri.push(x); } else { li.push(-1); ri.push(x); } }
-    } else if (jt === 'full') for (let x = 0; x < right.rowCount; x++) if (!rightMatched[x]) { li.push(-1); ri.push(x); }
+    const matched = jt === 'full' ? new Uint8Array(right.rowCount) : null;
+    const counts = d.matchCount ? new Uint32Array(frame.rowCount) : null;
+    const li = [], ri = [], outer = reverse ? ri : li, inner = reverse ? li : ri;
+    let unmatchedLeft = 0;
+    for (let i = 0; i < probe.rowCount; i++) {
+      let cursor = index.get(probeKey(i));
+      if (!cursor) {
+        if (jt === 'left') unmatchedLeft++;
+        if (jt !== 'inner') { outer.push(i); inner.push(-1); }
+      }
+      while (cursor) {
+        const x = cursor - 1;
+        outer.push(i);
+        inner.push(x);
+        if (matched) matched[x] = 1;
+        if (counts) counts[reverse ? x : i]++;
+        cursor = next[x];
+      }
+    }
+    if (matched) for (let i = 0; i < right.rowCount; i++) if (!matched[i]) { li.push(-1); ri.push(i); }
     const bring = (d.bring?.length ? d.bring : right.names.filter(n => !rk.includes(n)));
     right.require(bring);
     const taken = new Set(frame.names);
@@ -1642,9 +1683,8 @@ def('join', {
     if (d.matchCount) {
       const name = uniqueName('Match count', taken, ' ');
       fields.push({ name, type: 'integer' });
-      cols.push(li.map(r => (r >= 0 ? (leftMatches[r]?.length || 0) : 0)));
+      cols.push(li.map(r => r >= 0 ? counts[r] : 0));
     }
-    const unmatchedLeft = leftMatches.filter(m => !m).length;
     if (jt === 'left' && unmatchedLeft) ctx.info(`${unmatchedLeft.toLocaleString()} row${unmatchedLeft === 1 ? '' : 's'} had no match`);
     const dupes = li.length - frame.rowCount;
     if (jt === 'left' && dupes > 0) ctx.warn(`Some keys matched several rows — ${dupes.toLocaleString()} extra row${dupes === 1 ? '' : 's'} created`);

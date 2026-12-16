@@ -17,7 +17,7 @@ Duckbench uses two engines. A fast JavaScript engine handles everyday files. [Du
 - Text: split, merge, extract, replace, change case, trim and clean, pad
 - Numbers and dates: math, rounding, date parts, date formatting
 - Formula and conditional columns, index, rank, running total, percent of total
-- **2.5 · Add column → Window:** Shift column (previous or next value) and Rolling statistics (minimum, maximum, non-null count, distinct non-null count). Both support grouping and optional ascending order, with nulls last and ties broken by input position. Results stay in input order. Shifts preserve nulls and return null beyond a group boundary. Rolling windows include the current row. Min/max require numbers or dates.
+- **Add column → Window:** Shift column (previous or next value) and Rolling statistics (minimum, maximum, non-null count, distinct non-null count). Both support grouping and optional ascending order, with nulls last and ties broken by input position. Results stay in input order. Shifts preserve nulls and return null beyond a group boundary. Rolling windows include the current row. Min/max require numbers or dates.
 - Group by, pivot, unpivot, transpose
 - Join and append queries, with exact, loose or Arabic-aware key matching
 
@@ -50,6 +50,13 @@ Duckbench uses two engines. A fast JavaScript engine handles everyday files. [Du
 - Frozen columns, search, column profiles and a fill-rate bar under each header
 - Double-click a header to rename it or a cell to edit it
 
+## What's new in 3.0
+
+- A redesigned start screen and ribbon with light and dark themes. The operating system setting picks the theme on first load and a saved choice always wins. New duck favicon, desktop icon and drop-zone illustration.
+- More work runs in DuckDB: keep last, remove last, every Nth row and remove a range now compile to SQL, and joins can return a per-row match count.
+- Faster JavaScript paths: key sets for semi and anti joins, typed row links for expanding joins, sparse seeded sampling for small samples (the same rows as before for a given seed), cached column quality counts and bounded top-N distinct values.
+- Shift column and Rolling statistics under Add column, Window.
+
 ## Supported formats
 
 | Format | Import | Export | Open with DuckDB |
@@ -64,7 +71,7 @@ Duckbench uses two engines. A fast JavaScript engine handles everyday files. [Du
 
 - It does not upload files or call a server. The web app fetches its libraries from a CDN (see Privacy), and nothing else leaves the page.
 - Excel `.xls` and `.ods` files can be imported but not exported, and cannot be opened with DuckDB.
-- Some steps still run on the preview, because DuckDB would not give exactly the same answer as the JavaScript engine: extract text on columns that are not text and the `letters` mode (the two engines disagree on thousands of newly assigned Unicode letters); regular expressions that use look-around, `\s`, `\p{…}`, back-references or named groups; loose and Arabic key matching whenever any text key contains a non-ASCII character (DuckDB has no NFKD normalisation); and joins that add a match count.
+- Some steps still run on the preview, because DuckDB would not give exactly the same answer as the JavaScript engine: extract text on columns that are not text and the `letters` mode (the two engines disagree on thousands of newly assigned Unicode letters); regular expressions that use look-around, `\s`, `\p{…}`, back-references or named groups; loose and Arabic key matching whenever any text key contains a non-ASCII character (DuckDB has no NFKD normalisation);.
 - Excel exports stop at Excel's own limits of 1,048,575 data rows and 16,384 columns per sheet. Use CSV or Parquet for larger results.
 - The desktop app is a preview.
 - A step is never translated to SQL when SQL could give a different answer from the JavaScript engine.
@@ -206,7 +213,7 @@ desktop/              Tauri 2 project (src-tauri/src/native/ is the native DuckD
 
 ## Testing
 
-The 2.5 development snapshot shares the UI, window transforms and SQL compiler across web, standard desktop and native desktop. Text ordering and unsupported grouping types use preview fallback for the new windows. Browser verification: 152/152 self-tests and 299/299 DuckDB parity checks, plus sample-data ribbon smoke checks. Before release, run the desktop tests below, build both variants and repeat the window steps on packaged apps. The public URL above refers to the upstream site, not this snapshot.
+The 3.0 development snapshot shares the UI, window transforms and SQL compiler across web, standard desktop and native desktop. Text ordering and unsupported grouping types use preview fallback for the window steps. Browser verification against the bundled offline build: 154/154 self-tests and 314/314 DuckDB parity checks, plus a sample-data run through the window steps. Before release, run the desktop tests below, build both variants and repeat the window steps on packaged apps. The public URL above refers to the upstream site, not this snapshot.
 
 Open `tests.html` to run the engine self-test, and `parity.html` to compare SQL-translated steps against the JavaScript engine on real DuckDB-WASM. Desktop Rust tests run with:
 

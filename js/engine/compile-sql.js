@@ -310,9 +310,10 @@ function join(d, fields, types, ctx) {
   const jt = d.joinType || 'left';
   if (!['left', 'inner', 'left_anti', 'left_semi', 'right', 'full', 'right_anti'].includes(jt)) return null;
   const mm = d.matchMode || 'exact';
-  if (!MATCH_MODES_SQL.has(mm) || d.matchCount) return null;
+  if (!MATCH_MODES_SQL.has(mm)) return null;
   const right = ctx.dep?.(d.rightSource);
   if (!right?.fields?.length || !d.keys?.length) return null;
+  if (fields.some(f => /^__db_lrn$/i.test(f.name)) || right.fields.some(f => /^__db_rrn$/i.test(f.name))) return null;
   const rtypes = new Map(right.fields.map(f => [f.name, f.type]));
   for (const k of d.keys) {
     const lt = types.get(k.left), rt = rtypes.get(k.right);
@@ -349,6 +350,11 @@ function join(d, fields, types, ctx) {
     sel.push(`r.${qi(b)} AS ${qi(name)}`);
   }
   const rsrc = `(SELECT *, row_number() OVER () AS __db_rrn FROM ${R})`;
+  if (d.matchCount) {
+    const name = uniqueName('Match count', taken, ' ');
+    extra.push({ name, type: 'integer' });
+    sel.push(`CASE WHEN l.__db_lrn IS NULL THEN 0 ELSE count(r.__db_rrn) OVER (PARTITION BY l.__db_lrn) END AS ${qi(name)}`);
+  }
   const fromRight = jt === 'right' || jt === 'full';
   const lsel = fromRight
     ? fields.map(f => {

@@ -1,10 +1,13 @@
 # Changelog
 
-## 2.5.0 — development
+## 3.0.0 — development
 
-- Refined light and dark themes, file drop illustration, keyboard focus, launch actions and active step styling without replacing the brand or favicon.
+- Redesigned start screen, ribbon and light and dark themes, with a new favicon, desktop icon and file drop illustration. The operating system theme still decides on first load and a saved choice wins.
 - Added Shift column and Rolling statistics to the Window group in the shared web and desktop ribbon. Compatible pipelines compile to DuckDB window queries with input-order restoration.
-- Added four engine tests and nineteen DuckDB parity cases. The parity page now allows the same DuckDB extension host as the app.
+- Keep last, remove last, every Nth row and remove range now compile to DuckDB. Supported joins can return per-left-row match counts in SQL instead of falling back to the preview.
+- DuckDB results write Arrow vectors straight into preallocated columns. The JavaScript engine gained key sets for existence joins, typed row links for expanding joins, sparse seeded sampling that selects the same rows as before, cached quality counts and bounded top-N distinct values.
+- The desktop bundle now includes `pond.svg`, and the full font set stays declared so Latin-extended text keeps its fallback face.
+- Tests: 154 engine self-tests and 314 DuckDB parity checks, including four window self-tests, nineteen window parity cases and the new keep-rows and match-count cases. The parity page allows the same DuckDB extension host as the app.
 
 ## Unreleased — native DuckDB build (Windows)
 

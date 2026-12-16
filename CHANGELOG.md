@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 — development
+## 3.0.0-alpha.1
 
 - Redesigned start screen, ribbon and light and dark themes, with a new favicon, desktop icon and file drop illustration. The operating system theme still decides on first load and a saved choice wins.
 - Added Shift column and Rolling statistics to the Window group in the shared web and desktop ribbon. Compatible pipelines compile to DuckDB window queries with input-order restoration.
@@ -9,7 +9,7 @@
 - The desktop bundle now includes `pond.svg`, and the full font set stays declared so Latin-extended text keeps its fallback face.
 - Tests: 154 engine self-tests and 314 DuckDB parity checks, including four window self-tests, nineteen window parity cases and the new keep-rows and match-count cases. The parity page allows the same DuckDB extension host as the app.
 
-## Unreleased — native DuckDB build (Windows)
+## 3.0.0-alpha.1 — native DuckDB build (Windows)
 
 - **Duckbench Native.** A second Windows installer runs DuckDB 2.0.0 as a native engine inside the app instead of DuckDB-WASM in the web view. It is attached to a release next to the standard installer, which is unchanged, and installs beside it with its own settings. Same interface, steps, JavaScript engine, recipes, share links and SQL console.
 - **What the native engine gives.** DuckDB is no longer limited by browser memory and keeps its work database on disk. Files from the native Open dialog are read in place. Full-file exports are written to disk by DuckDB and moved to the chosen path without passing through the web view. Running queries can be cancelled. Parquet, JSON and Excel work offline: Parquet and JSON are built in and the Excel extension is bundled.

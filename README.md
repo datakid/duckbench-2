@@ -13,6 +13,8 @@ A data-prep workbench that runs entirely on your machine. Clean, reshape, join a
 
 **Try it:** https://duckbench2.vercel.app · **Desktop:** in preview, see [Desktop](#desktop), with an optional [native DuckDB build](#native-duckdb-build-windows)
 
+**Download:** the [latest release](https://github.com/datakid/duckbench-2/releases) has the standard Windows installer (DuckDB-WASM), **Duckbench Native** for Windows (native DuckDB), and Linux `.deb` and `.AppImage` packages, each with a SHA-256 file.
+
 Duckbench uses two engines. A fast JavaScript engine handles everyday files. [DuckDB-WASM](https://duckdb.org/docs/api/wasm/overview) handles SQL and files too large for memory.
 
 ## What it does
@@ -126,7 +128,7 @@ To deploy on Vercel, use the "Other" framework preset with no build command. `ve
 
 ### Desktop
 
-The desktop app (Tauri 2) bundles every library, works offline and uses native file dialogs. Releases include a Windows installer and Linux packages (`.deb` and `.AppImage`). Large files are read directly from disk without being copied into memory.
+The desktop app (Tauri 2) bundles every library, works offline and uses native file dialogs. Releases include a Windows installer, a separate Windows installer with the native DuckDB engine (see [Native DuckDB build](#native-duckdb-build-windows)) and Linux packages (`.deb` and `.AppImage`). Large files are read directly from disk without being copied into memory.
 
 The desktop app is in preview.
 
@@ -214,6 +216,7 @@ js/ui/                grid, forms, SQL editor, overlays, icons
 js/io/                Excel worker core, ZIP
 js/tests/             self-test and parity suites
 vendor/               SheetJS
+images/               logo, app icons, README screenshots
 fonts/                Geist, Geist Mono (+ Instrument Sans, JetBrains Mono fallbacks)
 desktop/              Tauri 2 project (src-tauri/src/native/ is the native DuckDB engine)
 ```

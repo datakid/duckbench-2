@@ -22,3 +22,7 @@ Open `selftest.html` for Full against Arquero, or `selftest-frame.html` for Full
 ## Network and install
 
 Calls registry.npmjs.org for the latest DuckDB version when asked, and extensions.duckdb.org when Full mode first needs an extension. Loads DuckDB-wasm and Arquero from a CDN. Not installable; no service worker.
+
+## Tests
+
+`sh tests/run.sh` (needs Node, Python Playwright and Chromium).

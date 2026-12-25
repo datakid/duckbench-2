@@ -2385,10 +2385,10 @@ async function runPage(sql, offset, limit, orderBy, mode, matTable){
   const selectList = nonRid.map(c => isRiskyDisplayType(c.type) ? `CAST(${q(c.name)} AS VARCHAR) AS ${q(c.name)}` : q(c.name));
   const parts = selectList.slice();
   if (hasRid) parts.push(q(RID));
-  let source = `(${sql})`, order;
+  let source = `(${sql}) AS __s`, order;
   if (mode === 'materialized' && matTable){ source = q(matTable); order = ` ORDER BY ${q('__gpos')}`; }
-  else if (mode === 'ordered') order = orderBy ? `${orderBySQL(orderBy)}${hasRid ? `, ${q(RID)}` : ''}` : (hasRid ? ` ORDER BY ${q(RID)}` : '');
-  else order = `${orderBySQL(orderBy)}${orderBy && hasRid ? `, ${q(RID)}` : ''}`;
+  else if (mode === 'ordered') order = orderBy ? `${orderBySQL(orderBy, '__s')}${hasRid ? `, ${q(RID)}` : ''}` : (hasRid ? ` ORDER BY ${q(RID)}` : '');
+  else order = `${orderBySQL(orderBy, '__s')}${orderBy && hasRid ? `, ${q(RID)}` : ''}`;
   const lim = Number.isFinite(limit) ? ` LIMIT ${limit+1}` : '';
   const wrapped = `SELECT ${parts.join(', ') || 'NULL'} FROM ${source}${order}${lim}${offset ? `${lim ? '' : ' LIMIT ALL'} OFFSET ${offset}` : ''}`;
   const result = await dataState.conn.query(wrapped);
@@ -2475,7 +2475,7 @@ async function wrapSelectForDisplay(sql){
   for (let i=0;i<described.numRows;i++) colTypes.push({ name: described.getChildAt(0).get(i), type: described.getChildAt(1).get(i) });
   const nonRid = colTypes.filter(c=>c.name!==RID);
   const selectList = nonRid.map(c => isRiskyDisplayType(c.type) ? `CAST(${q(c.name)} AS VARCHAR) AS ${q(c.name)}` : q(c.name));
-  return { sql: `SELECT ${selectList.join(', ')||'NULL'} FROM (${sql})`, columns: nonRid };
+  return { sql: `SELECT ${selectList.join(', ')||'NULL'} FROM (${sql}) AS __s`, columns: nonRid };
 }
 
 async function refreshSourceSchema(){
@@ -2950,8 +2950,10 @@ function coerceNumber(value, type){
   if (typeof value === 'string' && !value.trim()) return null;
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
+  if (typeof value === 'bigint' && /INT/.test(type)) return value;
   if (/INT/.test(type)){
-    if (losesText(value) && !Number.isSafeInteger(n)) return String(value).trim();
+    if (typeof value === 'bigint') return value;
+    if (losesText(value) && !Number.isSafeInteger(n)) return BigInt(String(value).trim());
     let r = Math.round(Math.abs(n));
     if (typeof value === 'number' && r - Math.abs(n) === 0.5 && r % 2) r--;
     return n < 0 && r ? -r : r;
@@ -2964,7 +2966,7 @@ function coerceForColumn(value, colType){
   const type = (typeof colType === 'string' ? colType : '').toUpperCase();
   if (isBoolType(type)){
     if (typeof value === 'boolean') return value;
-    if (typeof value === 'number') return value !== 0;
+    if (typeof value === 'number' || typeof value === 'bigint') return Number(value) !== 0;
     const s = String(value).trim().toLowerCase();
     if (['true','t','1','yes','y'].includes(s)) return true;
     if (['false','f','0','no','n'].includes(s)) return false;
@@ -3005,8 +3007,8 @@ function orderTermsSQL(o, reverse=false){
   const nullsLast = reverse ? !o.nullsLast : !!o.nullsLast;
   return `${q(o.column)} ${desc ? 'DESC' : 'ASC'} NULLS ${nullsLast ? 'LAST' : 'FIRST'}`;
 }
-function orderBySQL(orderBy){
-  return orderBy ? ` ORDER BY ${q(orderBy.column)} ${orderBy.direction==='desc'?'DESC':'ASC'} NULLS ${orderBy.nullsLast?'LAST':'FIRST'}` : '';
+function orderBySQL(orderBy, from){
+  return orderBy ? ` ORDER BY ${from ? `${from}.` : ''}${q(orderBy.column)} ${orderBy.direction==='desc'?'DESC':'ASC'} NULLS ${orderBy.nullsLast?'LAST':'FIRST'}` : '';
 }
 async function ensureRidListTable(rids){
   dataState.ridListTables ??= new Map();
@@ -4046,6 +4048,17 @@ Object.assign(TRANSFORMS, {
       const orderKey = aq.escape(row => aqOrderKey(row[orderCol]));
       const tieKey = (ctx.hasRid && orderCol !== RID) ? aq.escape(row => row[RID]) : null;
       t = (!d.orderBy && ctx.orderBy) ? TRANSFORMS.sort.toAq(ctx.orderBy, t, ctx) : (tieKey ? t.orderby(orderKey, tieKey) : t.orderby(orderKey));
+      if (table.array(col).some(v => typeof v === 'bigint')){
+        const sorted = t.ungroup().reify(), totals = new Map(), out = [];
+        for (let i = 0; i < sorted.numRows(); i++){
+          const key = (part || []).map(p => String(sorted.get(p, i))).join('\u0000');
+          const v = sorted.get(col, i);
+          const next = v == null ? totals.get(key) : (totals.get(key) ?? 0n) + BigInt(v);
+          totals.set(key, next);
+          out.push(next == null ? null : toExactInt(next));
+        }
+        return sorted.assign(aq.table({ [name]: out })).orderby('__origIdx').select(aq.not('__origIdx'));
+      }
       t = t.derive({ [name]: aq.rolling(aq.op.sum(col), [-Infinity, 0]) });
       if (part) t = t.ungroup();
       t = t.orderby('__origIdx').select(aq.not('__origIdx'));
@@ -4096,18 +4109,22 @@ Object.assign(TRANSFORMS, {
     toAq(d, table, ctx){
       const { aq } = ctx;
       const rollupSpec = {};
+      const exact = [];
       d.aggregations.forEach(a => {
         const name = a.name?.trim() || (a.fn==='count' ? 'Count' : `${a.fn}_${a.column}`);
         const col = a.column;
         if (a.fn === 'count') rollupSpec[name] = aq.op.count();
         else if (a.fn === 'count_distinct'){ const ref = `d[${JSON.stringify(col)}]`; rollupSpec[name] = `d => op.distinct(${ref}) - (op.invalid(${ref}) > 0 ? 1 : 0)`; }
+        else if (['sum','avg','median'].includes(a.fn) && table.array(col).some(v => typeof v === 'bigint')){ exact.push([name, a.fn]); rollupSpec[name] = aq.op.array_agg(col); }
         else if (a.fn === 'sum') rollupSpec[name] = aq.op.sum(col);
         else if (a.fn === 'avg') rollupSpec[name] = aq.op.mean(col);
         else if (a.fn === 'min') rollupSpec[name] = aq.op.min(col);
         else if (a.fn === 'max') rollupSpec[name] = aq.op.max(col);
         else if (a.fn === 'median') rollupSpec[name] = aq.op.median(col);
       });
-      return table.groupby(...d.groupColumns).rollup(rollupSpec);
+      let grouped = table.groupby(...d.groupColumns).rollup(rollupSpec);
+      for (const [name, fn] of exact) grouped = grouped.derive({ [name]: aq.escape(row => exactAggregate(row[name], fn)) });
+      return grouped;
     },
   },
   pivot: {
@@ -4559,7 +4576,7 @@ function frameToObjects(f, limit){
   return out;
 }
 function frameCompareScalars(a, b){
-  if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : a > b ? 1 : 0;
+  if ((typeof a === 'number' || typeof a === 'bigint') && (typeof b === 'number' || typeof b === 'bigint')) return a < b ? -1 : a > b ? 1 : 0;
   if (a instanceof Date || b instanceof Date){
     const ta = a instanceof Date ? a.getTime() : a;
     const tb = b instanceof Date ? b.getTime() : b;
@@ -4704,7 +4721,7 @@ function frameAggAdd(st, v){
   if (v == null) return;
   st.n++;
   const num = Number(v);
-  st.sum += num;
+  st.sum = typeof v === 'bigint' || typeof st.sum === 'bigint' ? BigInt(st.sum) + BigInt(v) : st.sum + num;
   if (st.min === null || frameCompareScalars(v, st.min) < 0) st.min = v;
   if (st.max === null || frameCompareScalars(v, st.max) > 0) st.max = v;
   st.distinct.add(v instanceof Date ? v.getTime() : v);
@@ -4712,6 +4729,7 @@ function frameAggAdd(st, v){
   if (st.first === undefined) st.first = v;
 }
 function frameAggResult(st, fn){
+  if (fn === 'avg' && typeof st.sum === 'bigint') return st.n ? Number(st.sum) / st.n : null;
   switch (fn){
     case 'count': return st.count;
     case 'count_nonnull': return st.n;
@@ -4981,12 +4999,13 @@ function frameFromCsv(csvText, opts){
     dataRows = rows;
   }
   const rawCols = names.map((_, ci) => dataRows.map(r => { const v = r[ci]; return (v === undefined || v === '') ? null : v; }));
-  const kinds = rawCols.map(inferFrameColumnKind);
+  const kinds = rawCols.map(c => c.some(losesText) && c.every(v => v == null || /^-?[1-9]\d*$|^0$/.test(v)) ? 'bigint' : inferFrameColumnKind(c));
   const cols = {};
   names.forEach((name, ci) => {
     const kind = kinds[ci];
     cols[name] = rawCols[ci].map(v => {
       if (v == null) return null;
+      if (kind === 'bigint') return toExactInt(v);
       if (kind === 'number') return Number(v);
       if (kind === 'boolean') return /^true$/i.test(v);
       if (kind === 'date') return new Date(Date.parse(v));
@@ -5023,7 +5042,8 @@ function frameInferType(f, col){
     const v = arr[i];
     if (v == null) continue;
     sampled++;
-    if (typeof v === 'number'){ sawNumber = true; if (!Number.isInteger(v)) sawInt = false; }
+    if (typeof v === 'bigint') sawNumber = true;
+    else if (typeof v === 'number'){ sawNumber = true; if (!Number.isInteger(v)) sawInt = false; }
     else if (typeof v === 'boolean') sawBool = true;
     else if (v instanceof Date) sawDate = true;
     else sawString = true;
@@ -5386,13 +5406,21 @@ function loadAq(){
 }
 
 const losesText = (v) => typeof v === 'string' && (/^\s*[+-]?0\d/.test(v) || (/^\s*[+-]?\d+\s*$/.test(v) && !Number.isSafeInteger(Number(v))));
+const toExactInt = (v) => Number.isSafeInteger(Number(v)) ? Number(v) : BigInt(v);
+function exactAggregate(values, fn){
+  const list = values.filter(v => v != null).map(v => BigInt(v)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  if (!list.length) return null;
+  if (fn === 'median') return (Number(list[(list.length-1) >> 1]) + Number(list[list.length >> 1])) / 2;
+  const total = list.reduce((a, b) => a + b, 0n);
+  return fn === 'avg' ? Number(total) / list.length : toExactInt(total);
+}
 function readCsvLossless(aq, text, opts){
   if (opts.header !== false) text = text.replace(/^[^\r\n]*/, (line) => line.replace(/(^|[,;\t|])("?)__proto__\2(?=$|[,;\t|])/g, '$1$2__proto___$2'));
   const raw = aq.fromCSV(text, { ...opts, autoType: false, parse: Object.create(null) });
   const parse = Object.create(null);
   for (const name of raw.columnNames()){
     const col = raw.array(name);
-    for (let i = 0; i < col.length; i++) if (losesText(col[i])){ parse[name] = String; break; }
+    for (let i = 0; i < col.length; i++) if (losesText(col[i])){ parse[name] = col.every(v => v == null || v === '' || /^-?[1-9]\d*$|^0$/.test(v)) ? toExactInt : String; break; }
   }
   return aq.fromCSV(text, { ...opts, parse });
 }
@@ -5404,7 +5432,8 @@ function inferType(table, col){
     const v = arr[i];
     if (v == null) continue;
     sampled++;
-    if (typeof v === 'number'){ sawNumber = true; if (!Number.isInteger(v)) sawInt = false; }
+    if (typeof v === 'bigint') sawNumber = true;
+    else if (typeof v === 'number'){ sawNumber = true; if (!Number.isInteger(v)) sawInt = false; }
     else if (typeof v === 'boolean') sawBool = true;
     else if (v instanceof Date) sawDate = true;
     else sawString = true;
@@ -9777,7 +9806,7 @@ try {
 const compiled = await compilePipeline(steps, steps.length - 1);
 if (compiled.error) return { error: `step ${compiled.errorIndex + 1}: ${compiled.error}` };
 const wrapped = await wrapSelectForDisplay(compiled.sql);
-const res = await dataState.conn.query(`${wrapped.sql}${orderBySQL(compiled.orderBy)}${compiled.orderBy && compiled.hasRid ? `, ${q(RID)}` : ''}`);
+const res = await dataState.conn.query(`${wrapped.sql}${orderBySQL(compiled.orderBy, '__s')}${compiled.orderBy && compiled.hasRid ? `, ${q(RID)}` : ''}`);
 const { rows } = extractRows(res);
 return { columns: wrapped.columns, rows };
 } catch(e){

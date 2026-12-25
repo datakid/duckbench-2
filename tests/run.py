@@ -7,6 +7,7 @@ def serve(route):
     if 'jsdelivr' in u:
         p=H+'aq.js' if 'arquero' in u else H+'duck.js' if u.endswith('+esm') else D+u.split('/dist/')[-1]
     elif u.startswith('http://localhost/'): p=os.path.join(R,u[17:] or 'index.html')
+    elif u.startswith('https://extensions.duckdb.org/'): return route.continue_()
     else: return route.abort()
     if not os.path.isfile(p): return route.fulfill(status=404)
     t={'js':'text/javascript','mjs':'text/javascript','wasm':'application/wasm','html':'text/html','css':'text/css'}.get(p.rsplit('.',1)[-1],'application/octet-stream')

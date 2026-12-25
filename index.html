@@ -1054,16 +1054,36 @@ body{background-image:none;}
 .btn-solid,.btn-solid:hover{box-shadow:none;transform:none;}
 .preview-table tbody tr:not(.is-row-selected):hover td{background:rgba(var(--brass-rgb),.07);}
 .import-screen{padding:24px;align-items:flex-start;justify-content:center;}
-.import-card{margin:auto;max-width:960px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:28px;align-content:start;padding:32px;border-radius:32px;background:var(--ink-1);}
-.import-card>*{grid-column:1;}
-.import-card h2{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;}
-.import-card>#dropZone{grid-column:2;grid-row:1/span 6;display:flex;align-items:center;justify-content:center;min-height:300px;border:2px dashed rgba(var(--brass-rgb),.45);border-radius:24px;background:rgba(var(--brass-rgb),.05);}
-.import-card>#dropZone:hover,.import-card>#dropZone.is-dragover{border-color:var(--brass);background:rgba(var(--brass-rgb),.11);}
-.drop-zone-inner svg{width:56px;height:56px;padding:13px;border-radius:16px;background:var(--brass);color:var(--on-brass);}
-.import-card>#importOptions,.import-card>#importError{grid-column:1/-1;}
-.import-card .engine-picker{flex-direction:column;}
-.import-card .engine-option{border-radius:14px;}
-@media (max-width:760px){.import-screen{padding:12px;}.import-card{display:block;padding:20px;border-radius:24px;}.import-card>#dropZone{min-height:180px;}.workbench{gap:6px;padding:0 4px;}}
+.import-card{margin:auto;width:100%;max-width:560px;display:flex;flex-direction:column;text-align:center;padding:0;background:none;border:0;box-shadow:none;}
+.import-card>*{order:9;}
+.import-card>#backToWorkbenchBtn{order:0;align-self:flex-start;}
+.pond{order:1;width:100%;height:auto;overflow:visible;}
+.import-card>h2{order:2;font-size:clamp(28px,5vw,38px);letter-spacing:-.02em;line-height:1.1;margin:14px 0 8px;}
+.import-card>.import-copy{order:3;margin:0 auto 22px;max-width:42ch;}
+.import-card>#resumeCard{order:4;text-align:left;}
+.import-card>#dropZone{order:5;padding:18px;border:1.5px dashed rgba(var(--brass-rgb),.45);border-radius:22px;background:var(--ink-1);}
+.import-card>#dropZone:hover,.import-card>#dropZone.is-dragover{border-color:var(--brass);background:rgba(var(--brass-rgb),.08);}
+.import-card .drop-zone-inner{display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;column-gap:14px;row-gap:2px;text-align:left;}
+.import-card .drop-zone-inner svg{grid-row:span 2;width:48px;height:48px;padding:11px;border-radius:14px;background:var(--brass);color:var(--on-brass);}
+.import-card>#importOptions{order:6;text-align:left;}
+.import-card>#importError{order:7;}
+.import-card>#enginePicker{order:8;gap:6px;margin:14px 0 4px;padding:5px;border-radius:20px;background:var(--ink-2);}
+.import-card .engine-option{flex:1;text-align:center;border:1px solid transparent;border-radius:15px;background:none;}
+.import-card .engine-option.is-selected{background:var(--ink-1);border-color:rgba(var(--brass-rgb),.5);}
+.pond .bob{animation:bob 5s ease-in-out infinite;}
+.pond .ripple{fill:none;stroke:var(--brass);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:ripple 6s ease-out infinite;opacity:0;}
+.pond .ripple:nth-of-type(2){animation-delay:2s;}
+.pond .ripple:nth-of-type(3){animation-delay:4s;}
+.pond .loose{transition:transform .5s var(--ease-smooth);}
+.pond .loose rect{animation:bob 6s ease-in-out infinite;}
+.pond .loose rect:nth-child(2n){animation-delay:-2s;}
+.pond .loose rect:nth-child(3n){animation-delay:-4s;}
+.import-card:has(.is-dragover) .loose{transform:translateX(34px);}
+@keyframes bob{50%{transform:translateY(-5px);}}
+@keyframes ripple{0%{transform:scale(.55);opacity:.5;}100%{transform:scale(1.5);opacity:0;}}
+@media (prefers-reduced-motion:reduce){.pond *{animation:none !important;}}
+@media (max-width:600px){.import-screen{padding:14px;}.import-card .engine-option span{display:none;}}
+@media (max-width:760px){.workbench{gap:6px;padding:0 4px;}}
 @media (max-width:900px){
   .steps-rail{width:200px;}
   .inspector{
@@ -1190,8 +1210,30 @@ body{background-image:none;}
   <section id="importScreen" class="import-screen">
     <div class="import-card">
       <button id="backToWorkbenchBtn" class="btn-ghost btn-small" type="button" hidden style="margin-bottom:12px">← Back to workbench</button>
-      <h2>Bring in your data</h2>
-      <p class="import-copy">A CSV, Excel, or Parquet file. Your data is processed in this browser tab and isn’t uploaded — but the app does fetch some libraries from the internet on first load, and the page’s security policy blocks Custom SQL steps from reaching any site except the library CDNs it loads from.</p>
+      <svg class="pond" viewBox="0 0 560 176" aria-hidden="true">
+        <ellipse class="ripple" cx="280" cy="142" rx="88" ry="13"/><ellipse class="ripple" cx="280" cy="142" rx="88" ry="13"/><ellipse class="ripple" cx="280" cy="142" rx="88" ry="13"/>
+        <path d="M70 142H196M364 142H490" stroke="var(--line)" stroke-width="1.5" stroke-linecap="round"/>
+        <g class="loose">
+          <rect x="62" y="44" width="30" height="12" rx="5" fill="var(--plum)" transform="rotate(-18 77 50)"/>
+          <rect x="112" y="84" width="18" height="18" rx="6" fill="var(--verdigris)" transform="rotate(16 121 93)"/>
+          <rect x="76" y="104" width="38" height="12" rx="5" fill="var(--muted)" opacity=".45" transform="rotate(8 95 110)"/>
+          <rect x="138" y="38" width="14" height="14" rx="5" fill="var(--rust)" transform="rotate(30 145 45)"/>
+          <rect x="146" y="112" width="24" height="10" rx="4" fill="var(--brass-dusty)" transform="rotate(-10 158 117)"/>
+          <rect x="170" y="66" width="10" height="10" rx="4" fill="var(--brass)" opacity=".6"/>
+        </g>
+        <g transform="translate(216 26)"><g class="bob">
+          <g fill="#FE6164"><rect x="15" y="46" width="24" height="26" rx="8"/><rect x="15" y="82" width="24" height="30" rx="8"/><path d="M49 64V40A24 24 0 0 1 73 16H77A20 20 0 0 1 96.6 31L109 34.4Q114 36 114 40Q114 44 109 45.6L96 49C92 54 95 59 95 64A8 8 0 0 1 87 72H57A8 8 0 0 1 49 64Z"/><path d="M49 90A8 8 0 0 1 57 82H87A8 8 0 0 1 95 90V96A16 16 0 0 1 79 112H57A8 8 0 0 1 49 104Z"/></g>
+          <circle cx="78" cy="33" r="6" fill="var(--ink-0)"/>
+        </g></g>
+        <g fill="var(--line)">
+          <g fill="var(--brass)"><rect x="392" y="50" width="34" height="16" rx="6"/><rect x="431" y="50" width="34" height="16" rx="6"/><rect x="470" y="50" width="34" height="16" rx="6"/></g>
+          <rect x="392" y="72" width="34" height="14" rx="5"/><rect x="431" y="72" width="34" height="14" rx="5"/><rect x="470" y="72" width="34" height="14" rx="5"/>
+          <rect x="392" y="92" width="34" height="14" rx="5"/><rect x="431" y="92" width="34" height="14" rx="5"/><rect x="470" y="92" width="34" height="14" rx="5"/>
+          <rect x="392" y="112" width="34" height="14" rx="5"/><rect x="431" y="112" width="34" height="14" rx="5"/><rect x="470" y="112" width="34" height="14" rx="5"/>
+        </g>
+      </svg>
+      <h2>Let’s tidy your data</h2>
+      <p class="import-copy">Your file stays in this tab and is never uploaded. Some libraries download on first load.</p>
       <div id="enginePicker" class="engine-picker" role="radiogroup" aria-label="Engine">
         <button type="button" class="engine-option is-selected" data-engine="duckdb" aria-pressed="true">
           <strong>Full</strong>

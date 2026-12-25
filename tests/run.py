@@ -10,6 +10,9 @@ def serve(route):
     elif u.startswith('https://extensions.duckdb.org/'): return route.continue_()
     else: return route.abort()
     if not os.path.isfile(p): return route.fulfill(status=404)
+    if p.endswith('index.html'):
+        s=open(p).read(); i=s.rindex('</script>')
+        return route.fulfill(body=s[:i]+'window.__ev=c=>eval(c);\n'+s[i:],content_type='text/html')
     t={'js':'text/javascript','mjs':'text/javascript','wasm':'application/wasm','html':'text/html','css':'text/css'}.get(p.rsplit('.',1)[-1],'application/octet-stream')
     route.fulfill(body=open(p,'rb').read(),content_type=t,headers={'access-control-allow-origin':'*'})
 def boot(p,w=1280,h=800,scheme='dark'):

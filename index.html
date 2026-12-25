@@ -1148,6 +1148,7 @@ body{background-image:none;}
 }
 .engine-option strong{display:block;font-size:13px;color:var(--paper);margin-bottom:3px;font-weight:600;}
 .engine-option span{display:block;font-size:11.5px;color:var(--muted);line-height:1.45;}
+@media (max-width:600px){.masthead .tagline,.masthead .status-label,.masthead .engine-version-btn,.ribbon .ribbon-group-label{display:none;}.workbench .steps-rail{max-height:24vh;overflow:auto;}}
 </style>
 </head>
 <body>
@@ -4156,14 +4157,22 @@ Object.assign(TRANSFORMS, {
       const { aq } = ctx;
       const groupCols = d.groupColumns?.length ? d.groupColumns : ctx.columns.filter(c => c!==d.onColumn && c!==d.valueColumn && c!==RID);
       const valCol = d.valueColumn;
-      const aggSpec = d.fn === 'sum' ? { [valCol]: aq.op.sum(valCol) }
+      const big = table.array(valCol).some(v => typeof v === 'bigint');
+      if (big && d.fn === 'avg') table = table.derive({ [valCol]: aq.escape(row => row[valCol] == null ? null : Number(row[valCol])) });
+      const aggSpec = big && d.fn === 'sum' ? { [valCol]: aq.op.array_agg(valCol) }
+        : d.fn === 'sum' ? { [valCol]: aq.op.sum(valCol) }
         : d.fn === 'avg' ? { [valCol]: aq.op.mean(valCol) }
         : d.fn === 'count' ? { [valCol]: aq.op.valid(valCol) }
         : d.fn === 'min' ? { [valCol]: aq.op.min(valCol) }
         : d.fn === 'max' ? { [valCol]: aq.op.max(valCol) }
         : { [valCol]: aq.op.any(valCol) };
       const grouped = groupCols.length ? table.groupby(...groupCols) : table;
-      return grouped.pivot(d.onColumn, aggSpec);
+      let out = grouped.pivot(d.onColumn, aggSpec);
+      if (big && d.fn === 'sum'){
+        const names = out.columnNames().filter(n => !groupCols.includes(n));
+        out = out.derive(Object.fromEntries(names.map(n => [n, aq.escape(row => exactAggregate(row[n] || [], 'sum'))])));
+      }
+      return out;
     },
   },
   join: {
@@ -4922,10 +4931,10 @@ FR.runningTotal = function(f, opts){
       if (an || bn){ if (an && bn) return 0; return an ? 1 : -1; }
       return frameCompareScalars(va, vb);
     });
-    let running = 0, seenAny = false;
+    let running = 0, seenAny = false, big = false;
     for (const origI of idxs){
       const v = vcol[origI];
-      if (v != null){ running += Number(v); seenAny = true; }
+      if (v != null){ big = big || typeof v === 'bigint'; running = big || typeof running === 'bigint' ? BigInt(running) + BigInt(v) : running + Number(v); seenAny = true; }
       outVals[origI] = seenAny ? running : null;
     }
   }

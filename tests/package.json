@@ -1,8 +1,8 @@
 {
   "dependencies": {
-    "@duckdb/duckdb-wasm": "^1.33.1-dev114.0",
-    "arquero": "^8.0.3",
-    "esbuild": "^0.28.2",
-    "playwright": "^1.56.1"
+    "@duckdb/duckdb-wasm": "1.33.1-dev114.0",
+    "arquero": "8.0.3",
+    "esbuild": "0.28.2",
+    "playwright": "1.56.1"
   }
 }

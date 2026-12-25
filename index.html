@@ -217,10 +217,6 @@ input,select,textarea{font-family:inherit;}
   flex:1;display:flex;align-items:center;justify-content:center;padding:40px;position:relative;
   min-height:0;overflow-y:auto;
 }
-.pond-decoration{
-  position:absolute;bottom:0;left:0;right:0;height:220px;pointer-events:none;
-  opacity:0.5;color:var(--brass-dim);
-}
 .import-card{
   width:100%;max-width:520px;text-align:left;position:relative;z-index:1;
   padding:40px 36px 32px;
@@ -233,20 +229,10 @@ input,select,textarea{font-family:inherit;}
   animation:riseIn .5s cubic-bezier(.2,.8,.3,1);
 }
 @keyframes riseIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
-.folio-number{
-  position:absolute;top:-11px;left:32px;background:var(--ink-0);padding:0 10px;
-  font-family:var(--font-mono);font-size:10.5px;letter-spacing:0.12em;color:var(--muted);
-  text-transform:uppercase;
-}
 .import-card h2{
   font-family:var(--font-display);font-weight:500;font-size:22px;margin:0 0 10px;color:var(--paper);
 }
 .import-copy{color:var(--muted);font-size:13.5px;line-height:1.6;margin:0 0 22px;}
-.import-formats{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px;}
-.import-format-chip{
-  font-family:var(--font-mono);font-size:10.5px;letter-spacing:0.03em;color:var(--paper-dim);
-  border:1px solid var(--line-soft);border-radius:20px;padding:4px 10px;
-}
 .drop-zone{
   display:block;cursor:pointer;
   border:1.5px dashed var(--line);
@@ -1048,6 +1034,36 @@ select option{color:var(--paper);}
   font-family:var(--font-mono);font-size:10.5px;background:var(--ink-2);border:1px solid var(--line-soft);
   border-radius:4px;padding:2px 6px;flex-shrink:0;
 }
+body{background-image:none;}
+.masthead{padding:10px 16px;border-bottom:0;}
+.masthead-text h1{font-size:22px;font-weight:600;letter-spacing:-.01em;}
+.tagline{font-size:12px;letter-spacing:0;}
+.workbench{gap:8px;padding:0 8px;}
+.workbench-body{gap:8px;}
+.ribbon,.steps-rail,.bench-main,.inspector{border:1px solid var(--line-soft);border-radius:18px;background:var(--ink-1);}
+.bench-main,.inspector{overflow:hidden;}
+.statusbar{background:transparent;border:0;}
+.ribbon-tabs{padding:8px 10px 0;gap:4px;border:0;}
+.ribbon-tab{border:0;border-radius:999px;padding:6px 14px;}
+.ribbon-tab.is-active{background:var(--brass);color:var(--on-brass);}
+.ribbon-tab.is-contextual.is-active{background:var(--verdigris);color:var(--ink-0);}
+.ribbon-btn,.tab-btn,.step-card,.source-card,.rail-node,.query-button,.palette-item,.inspector-picker-item{border-radius:12px;}
+.palette-box{border-radius:22px;}
+.rail-head h2,.queries-title,.ribbon-group-label,.palette-section-label,.version-latest-head span{font-family:var(--font-body);font-size:11.5px;letter-spacing:0;text-transform:none;}
+.btn-ghost,.btn-solid{border-radius:999px;}
+.btn-solid,.btn-solid:hover{box-shadow:none;transform:none;}
+.preview-table tbody tr:not(.is-row-selected):hover td{background:rgba(var(--brass-rgb),.07);}
+.import-screen{padding:24px;align-items:flex-start;justify-content:center;}
+.import-card{margin:auto;max-width:960px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:28px;align-content:start;padding:32px;border-radius:32px;background:var(--ink-1);}
+.import-card>*{grid-column:1;}
+.import-card h2{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;}
+.import-card>#dropZone{grid-column:2;grid-row:1/span 6;display:flex;align-items:center;justify-content:center;min-height:300px;border:2px dashed rgba(var(--brass-rgb),.45);border-radius:24px;background:rgba(var(--brass-rgb),.05);}
+.import-card>#dropZone:hover,.import-card>#dropZone.is-dragover{border-color:var(--brass);background:rgba(var(--brass-rgb),.11);}
+.drop-zone-inner svg{width:56px;height:56px;padding:13px;border-radius:16px;background:var(--brass);color:var(--on-brass);}
+.import-card>#importOptions,.import-card>#importError{grid-column:1/-1;}
+.import-card .engine-picker{flex-direction:column;}
+.import-card .engine-option{border-radius:14px;}
+@media (max-width:760px){.import-screen{padding:12px;}.import-card{display:block;padding:20px;border-radius:24px;}.import-card>#dropZone{min-height:180px;}.workbench{gap:6px;padding:0 4px;}}
 @media (max-width:900px){
   .steps-rail{width:200px;}
   .inspector{
@@ -1118,7 +1134,8 @@ select option{color:var(--paper);}
 <noscript><div class="noscript-box"><strong>Duckbench needs JavaScript.</strong><br>Everything runs locally in your browser, so please enable JavaScript for this page and reload.</div></noscript>
 <script>
   (function(){
-    var saved = localStorage.getItem('duckbench-theme');
+    var saved = null;
+    try { saved = localStorage.getItem('duckbench-theme'); } catch (e) {}
     var isLight = saved ? saved === 'light' : window.matchMedia('(prefers-color-scheme: light)').matches;
     if (isLight) document.documentElement.setAttribute('data-theme', 'light');
   })();
@@ -1171,22 +1188,10 @@ select option{color:var(--paper);}
   </header>
 
   <section id="importScreen" class="import-screen">
-    <svg class="pond-decoration" viewBox="0 0 800 220" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M0 120 Q 50 100 100 120 T 200 120 T 300 120 T 400 120 T 500 120 T 600 120 T 700 120 T 800 120" stroke="currentColor" stroke-width="1" fill="none" opacity="0.5"/>
-      <path d="M0 150 Q 60 130 120 150 T 240 150 T 360 150 T 480 150 T 600 150 T 720 150 T 800 150" stroke="currentColor" stroke-width="1" fill="none" opacity="0.35"/>
-      <path d="M0 180 Q 70 165 140 180 T 280 180 T 420 180 T 560 180 T 700 180 T 800 180" stroke="currentColor" stroke-width="1" fill="none" opacity="0.2"/>
-    </svg>
     <div class="import-card">
-      <div class="folio-number">Import</div>
       <button id="backToWorkbenchBtn" class="btn-ghost btn-small" type="button" hidden style="margin-bottom:12px">← Back to workbench</button>
       <h2>Bring in your data</h2>
       <p class="import-copy">A CSV, Excel, or Parquet file. Your data is processed in this browser tab and isn’t uploaded — but the app does fetch some libraries from the internet on first load, and the page’s security policy blocks Custom SQL steps from reaching any site except the library CDNs it loads from.</p>
-      <div class="import-formats">
-        <span class="import-format-chip">.csv</span>
-        <span class="import-format-chip">.tsv</span>
-        <span class="import-format-chip">.xlsx / .xls</span>
-        <span class="import-format-chip">.parquet</span>
-      </div>
       <div id="enginePicker" class="engine-picker" role="radiogroup" aria-label="Engine">
         <button type="button" class="engine-option is-selected" data-engine="duckdb" aria-pressed="true">
           <strong>Full</strong>
@@ -1198,7 +1203,7 @@ select option{color:var(--paper);}
         </button>
       </div>
       <div id="resumeCard" class="resume-card" hidden></div>
-      <label id="dropZone" class="drop-zone" for="fileInput">
+      <label id="dropZone" tabindex="0" role="button" class="drop-zone" for="fileInput">
         <div class="drop-zone-inner">
           <svg width="34" height="34" viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M17 22V6M17 6L10 13M17 6L24 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1433,6 +1438,7 @@ const el = (tag, attrs={}, ...kids) => {
   }
   return n;
 };
+const prefStore = { get(k){ try { return localStorage.getItem(k); } catch { return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch {} } };
 const uid = (() => { let n = 0; return (p='id') => `${p}${(++n).toString(36)}${Math.random().toString(36).slice(2,6)}`; })();
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
@@ -1589,10 +1595,10 @@ function toggleTheme(){
   uiState.theme = uiState.theme === 'light' ? 'dark' : 'light';
   if (uiState.theme === 'light') document.documentElement.setAttribute('data-theme','light');
   else document.documentElement.removeAttribute('data-theme');
-  localStorage.setItem('duckbench-theme', uiState.theme);
+  prefStore.set('duckbench-theme', uiState.theme);
 }
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
-  if (localStorage.getItem('duckbench-theme')) return;
+  if (prefStore.get('duckbench-theme')) return;
   uiState.theme = e.matches ? 'light' : 'dark';
   if (uiState.theme === 'light') document.documentElement.setAttribute('data-theme','light');
   else document.documentElement.removeAttribute('data-theme');
@@ -1710,13 +1716,13 @@ const q = (name) => `"${String(name).replace(/"/g, '""')}"`;
 const esc = (v) => `'${String(v).replace(/'/g, "''")}'`;
 const likeEscape = (v) => String(v).replace(/[\\%_]/g, c => '\\' + c);
 function csvFormulaGuardCell(v){
-return (typeof v === 'string' && v.length && /^[=+\-@]/.test(v)) ? `'${v}` : v;
+return (typeof v === 'string' && v.length && /^[=+\-@\t\r]/.test(v)) ? `'${v}` : v;
 }
 function csvGuardedSelectList(cols){
 return cols.map(c => {
 const isText = !NUMERIC_TYPE_RE.test(c.type) && !BOOL_TYPE_RE.test(c.type) && !DATE_TYPE_RE.test(c.type);
-const valueExpr = isText ? `(CASE WHEN ${q(c.name)} IS NOT NULL AND LEFT(${q(c.name)}, 1) IN ('=', '+', '-', '@') THEN '''' || ${q(c.name)} ELSE ${q(c.name)} END)` : q(c.name);
-const guardedAlias = /^[=+\-@]/.test(c.name) ? `'${c.name}` : c.name;
+const valueExpr = isText ? `(CASE WHEN ${q(c.name)} IS NOT NULL AND LEFT(${q(c.name)}, 1) IN ('=', '+', '-', '@', chr(9), chr(13)) THEN '''' || ${q(c.name)} ELSE ${q(c.name)} END)` : q(c.name);
+const guardedAlias = /^[=+\-@\t\r]/.test(c.name) ? `'${c.name}` : c.name;
 return `${valueExpr} AS ${q(guardedAlias)}`;
 }).join(', ');
 }
@@ -1985,6 +1991,8 @@ function renderStepCacheFlags(){
 
 async function loadDuckDB(version, { pin = false } = {}){
   if (dataState.conn && dataState.hasSource) { const e = new Error('A dataset is loaded — reload the page to start a new session on a different version.'); e.locked = true; throw e; }
+  version = String(version).trim();
+  if (!parseDuckVersion(version)) throw new Error('Enter an exact version such as 1.32.0.');
   const bad = denylistReason(version);
   if (bad) { const e = new Error(bad); e.denylisted = true; throw e; }
   setEngineStatus('loading', `fetching duckdb-wasm@${version}…`);
@@ -2015,11 +2023,14 @@ async function loadDuckDB(version, { pin = false } = {}){
       }),
       stallPromise
     ]);
+    await db.open({ query: { castTimestampToDate: true } });
+  } catch (e) {
+    worker.terminate();
+    throw e;
   } finally {
+    URL.revokeObjectURL(workerUrl);
     clearTimeout(idleTimer);
   }
-  URL.revokeObjectURL(workerUrl);
-  await db.open({ query: { castTimestampToDate: true } });
   const conn = await db.connect();
   installConnQueue(conn);
   duckStepCache.clear();
@@ -2777,7 +2788,7 @@ async function exportCustomCsvImpl(plan, cols, limit, nullStr){
     const valueExpr = isText
       ? `(CASE WHEN ${q(c.name)} IS NOT NULL AND LEFT(${q(c.name)}, 1) IN ('=', '+', '-', '@') THEN '''' || ${q(c.name)} ELSE ${q(c.name)} END)`
       : q(c.name);
-    const guardedAlias = /^[=+\-@]/.test(c.name) ? `'${c.name}` : c.name;
+    const guardedAlias = /^[=+\-@\t\r]/.test(c.name) ? `'${c.name}` : c.name;
     return `${valueExpr} AS ${q(guardedAlias)}`;
   }).join(', ');
   const exportSql = `SELECT ${selectList} FROM (${sql})${orderBySQL(plan.orderBy)}${limit ? ` LIMIT ${limit}` : ''}`;
@@ -3011,41 +3022,44 @@ function excelSheetToRows(ws, opts){
   }
   return dataRows.map(r => { const o = {}; names.forEach((n, i) => { o[n] = r[i] === undefined ? null : r[i]; }); return o; });
 }
+function sqlQuotedEnd(sql, i){
+  const c = sql[i];
+  if (c === '$'){
+    if (/[\w$]/.test(sql[i-1] || '')) return i;
+    const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i))?.[0];
+    if (!tag) return i;
+    const end = sql.indexOf(tag, i + tag.length);
+    return end < 0 ? sql.length : end + tag.length;
+  }
+  if (c !== "'" && c !== '"') return i;
+  const slashed = c === "'" && /e/i.test(sql[i-1] || '') && !/[\w$]/.test(sql[i-2] || '');
+  let j = i + 1;
+  while (j < sql.length){
+    if (slashed && sql[j] === '\\') j += 2;
+    else if (sql[j] !== c) j++;
+    else if (sql[j+1] === c) j += 2;
+    else return j + 1;
+  }
+  return sql.length;
+}
 function stripSqlComments(sql){
-  let out='', i=0; const n=sql.length;
-  while (i<n){
-    const c=sql[i], c2=sql[i+1];
-    if (c==="'"||c==='"'){
-      const qc=c; out+=c; i++;
-      while (i<n){
-        if (sql[i]===qc && sql[i+1]===qc){ out+=qc+qc; i+=2; continue; }
-        out+=sql[i]; if (sql[i]===qc){ i++; break; } i++;
-      }
-      continue;
-    }
-    if (c==='-'&&c2==='-'){ while (i<n && sql[i]!=='\n') i++; continue; }
-    if (c==='/'&&c2==='*'){ i+=2; while (i<n && !(sql[i]==='*'&&sql[i+1]==='/')) i++; i+=2; out+=' '; continue; }
-    out+=c; i++;
+  let out = '', i = 0;
+  while (i < sql.length){
+    const end = sqlQuotedEnd(sql, i);
+    if (end > i){ out += sql.slice(i, end); i = end; continue; }
+    if (sql.startsWith('--', i)){ while (i < sql.length && sql[i] !== '\n') i++; continue; }
+    if (sql.startsWith('/*', i)){ const e = sql.indexOf('*/', i+2); i = e < 0 ? sql.length : e+2; out += ' '; continue; }
+    out += sql[i++];
   }
   return out;
 }
 function normalizeUserSql(raw){ return stripSqlComments(String(raw??'')).trim().replace(/;+\s*$/,'').trim(); }
 function hasMultipleStatements(raw){
   const sql = normalizeUserSql(raw);
-  let i = 0; const n = sql.length;
-  while (i < n){
-    const c = sql[i];
-    if (c === "'" || c === '"'){
-      const qc = c; i++;
-      while (i < n){
-        if (sql[i] === qc && sql[i+1] === qc){ i += 2; continue; }
-        if (sql[i] === qc){ i++; break; }
-        i++;
-      }
-      continue;
-    }
-    if (c === ';') return true;
-    i++;
+  for (let i = 0; i < sql.length;){
+    const end = sqlQuotedEnd(sql, i);
+    if (end > i){ i = end; continue; }
+    if (sql[i++] === ';') return true;
   }
   return false;
 }
@@ -5869,7 +5883,7 @@ function expressEngineId(){
   const flag = new URLSearchParams(location.search).get('engine');
   if (flag === 'frame') return 'frame';
   if (flag === 'arquero') return 'arquero';
-  if (typeof localStorage !== 'undefined' && localStorage.getItem('duckbench-express-engine') === 'frame') return 'frame';
+  if (prefStore.get('duckbench-express-engine') === 'frame') return 'frame';
   return 'arquero';
 }
 function createEngine(id){
@@ -5985,6 +5999,7 @@ const SESSION_STORE = 'sessions';
 const SESSION_KEY = 'last';
 const PIPELINES_STORE = 'pipelines';
 const SOURCES_STORE = 'sources';
+const txDone = (tx) => new Promise((res, rej) => { tx.oncomplete = res; tx.onabort = tx.onerror = () => rej(tx.error || new Error('Storage transaction aborted')); });
 function openSessionDB(){
 return new Promise((resolve, reject) => {
 if (!window.indexedDB){ reject(new Error('IndexedDB unavailable')); return; }
@@ -6007,7 +6022,7 @@ try {
 const db = await openSessionDB();
 const tx = db.transaction(PIPELINES_STORE, 'readwrite');
 tx.objectStore(PIPELINES_STORE).put(entry);
-await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+await txDone(tx);
 db.close();
 return entry;
 } catch(e){ throw new Error(`Couldn’t save pipeline: ${e.message}`); }
@@ -6027,7 +6042,7 @@ try {
 const db = await openSessionDB();
 const tx = db.transaction(PIPELINES_STORE, 'readwrite');
 tx.objectStore(PIPELINES_STORE).delete(id);
-await new Promise((res) => { tx.oncomplete = res; tx.onerror = res; });
+await txDone(tx).catch(() => {});
 db.close();
 } catch(e){}
 }
@@ -6071,7 +6086,7 @@ savedAt: Date.now(),
 if (needsMainBlob) tx.objectStore(SOURCES_STORE).put({ id:'main', file: dataState.sourceFile });
 changedSecondaryIds.forEach(id => tx.objectStore(SOURCES_STORE).put({ id:`sec_${id}`, file: currentSecondary.get(id) }));
 removedSecondaryIds.forEach(id => tx.objectStore(SOURCES_STORE).delete(`sec_${id}`));
-await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+await txDone(tx);
 db.close();
 if (needsMainBlob) lastSavedSourceFile = dataState.sourceFile;
 lastSavedSecondaryFiles = currentSecondary;
@@ -6101,7 +6116,7 @@ secReqs.push({ id: s.id, req });
 });
 }
 };
-await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+await txDone(tx);
 db.close();
 if (!meta) return null;
 const secondarySources = (meta.secondarySources||[]).map(s => {
@@ -6118,7 +6133,7 @@ const tx = db.transaction([SESSION_STORE, SOURCES_STORE], 'readwrite');
 tx.objectStore(SESSION_STORE).delete(SESSION_KEY);
 tx.objectStore(SOURCES_STORE).delete('main');
 lastSavedSecondaryFiles.forEach((_, id) => tx.objectStore(SOURCES_STORE).delete(`sec_${id}`));
-await new Promise(res => { tx.oncomplete = res; tx.onerror = res; });
+await txDone(tx).catch(() => {});
 db.close();
 lastSavedSourceFile = null;
 lastSavedSecondaryFiles = new Map();
@@ -6194,11 +6209,15 @@ toast('Recipe saved.');
 }
 async function handleRecipeFileSelected(file){
 try {
+if (file.size > 5 * 1024 * 1024) throw new Error('Recipe file is larger than 5 MB');
 const text = await file.text();
 const recipe = JSON.parse(text);
-if (!recipe || !Array.isArray(recipe.steps)) throw new Error('Not a valid recipe file');
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+if (!isObj(recipe) || !Array.isArray(recipe.steps)) throw new Error('Not a valid recipe file');
+if (recipe.sources != null && !(Array.isArray(recipe.sources) && recipe.sources.every(isObj))) throw new Error('Not a valid recipe file');
 const allRecipeSteps = [...recipe.steps, ...(Array.isArray(recipe.sources) ? recipe.sources.flatMap(s=>Array.isArray(s.steps) ? s.steps : []) : [])];
-const unknownTypes = [...new Set(allRecipeSteps.map(s=>s?.type).filter(t=>!TRANSFORMS[t]))];
+const unknownTypes = [...new Set(allRecipeSteps.map(s=>s?.type).filter(t=>!Object.hasOwn(TRANSFORMS, t)))];
+if (!allRecipeSteps.every(isObj)) throw new Error('Not a valid recipe file');
 if (unknownTypes.length) throw new Error(`This recipe uses steps this version doesn’t know: ${unknownTypes.join(', ')}`);
 const badDataStep = allRecipeSteps.find(s => s.data===null || typeof s.data!=='object' || Array.isArray(s.data));
 if (badDataStep) throw new Error(`This recipe has a “${badDataStep.type}” step with invalid data.`);
@@ -6508,7 +6527,7 @@ const cols = lastPreview.columns;
 const table = (dataState.sourceFileName||'data').replace(/\.[^.]+$/,'').replace(/[^a-zA-Z0-9_]+/g,'_') || 'data';
 const lit = (v, type) => {
 if (v === null || v === undefined) return 'NULL';
-if (isNumericType(type) && !isDecimalType(type)) return typeof v==='bigint' ? v.toString() : String(v);
+if (isNumericType(type) && !isDecimalType(type)) return typeof v==='bigint' ? v.toString() : Number.isFinite(Number(v)) ? String(v) : 'NULL';
 if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
 if (v instanceof Date) return `'${v.toISOString()}'`;
 return `'${String(v).replace(/'/g,"''")}'`;
@@ -10291,6 +10310,7 @@ window.addEventListener('unhandledrejection', (e) => report(e.reason));
 window.addEventListener('error', (e) => { if (e.error || e.message) report(e.error || e.message); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSessionSnapshot(); });
 window.addEventListener('pagehide', flushSessionSnapshot);
+$('#dropZone').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); $('#fileInput').click(); } });
 window.addEventListener('beforeunload', (e) => {
 if (!sessionSaveTimer && !sessionSaveFailed) return;
 flushSessionSnapshot();

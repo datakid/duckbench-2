@@ -122,6 +122,7 @@ export const persist = {
   async clearSession() { try { await tx('kv', 'readwrite', s => s.delete('session')); } catch {} },
   async putHandle(id, handle) { try { await tx('kv', 'readwrite', s => s.put(handle, 'h:' + id)); return true; } catch { return false; } },
   async getHandle(id) { try { const db = await openDb(); return await reqP(db.transaction('kv').objectStore('kv').get('h:' + id)); } catch { return null; } },
+  async clearHandles() { try { await tx('kv', 'readwrite', s => s.delete(IDBKeyRange.bound('h:', 'h:\uffff'))); } catch {} },
   async listFileKeys() { try { const db = await openDb(); return await reqP(db.transaction('files').objectStore('files').getAllKeys()); } catch { return []; } },
 };
 

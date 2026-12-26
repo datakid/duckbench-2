@@ -85,6 +85,7 @@ export class Grid {
     this.rowCount = rowCount;
     this.quality = quality || [];
     this.changed = new Set(changed || []);
+    this.search = null;
     this.pages.clear();
     this.pending.clear();
     if (firstPage) this.pages.set(0, firstPage);

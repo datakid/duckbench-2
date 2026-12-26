@@ -650,6 +650,17 @@ export const TESTS = [
     eq(gone.matches, []);
     ok(e.findRows({ resultId: r.resultId, text: 'north', column: 'region' }).matches.length > 0);
   }],
+  ['partial data is flagged through a reference', () => {
+    const e = new Engine();
+    e.setQueries({ queries: [
+      { id: 'd', name: 'big', source: { kind: 'duck', table: 't', sql: 'SELECT 1', limit: 2 }, steps: [] },
+      { id: 'r', name: 'ref', source: { kind: 'reference', parentId: 'd' }, steps: [] },
+    ] });
+    const first = e.evaluate({ queryId: 'r' });
+    e.putSqlResult({ key: first.needsSql.key, fields: [{ name: 'a', type: 'integer' }], columns: [[1, 2]], truncated: true });
+    const second = e.evaluate({ queryId: 'r' });
+    ok(second.sourceTruncated === true);
+  }],
   ['filter values — numbers and dates list in value order', () => {
     const e = new Engine();
     e.loadText({ id: 'n', name: 'n.csv', text: 'v,d\n-2,2026-03-01\n-10,2026-01-15\n3,2026-12-31\n-1,2026-03-01\n10,2026-02-10\n2.5,2026-01-15\n', format: 'csv' });

@@ -223,7 +223,7 @@ desktop/              Tauri 2 project (src-tauri/src/native/ is the native DuckD
 
 ## Testing
 
-The 3.0.0-alpha.1 release shares the UI, window transforms and SQL compiler across web, standard desktop and native desktop. Text ordering and unsupported grouping types use preview fallback for the window steps. Browser verification against the bundled offline build: 154/154 self-tests and 314/314 DuckDB parity checks, plus a sample-data run through the window steps. Before release, run the desktop tests below, build both variants and repeat the window steps on packaged apps. The public URL above refers to the upstream site, not this snapshot.
+The 3.0.0-alpha.1 release shares the UI, window transforms and SQL compiler across web, standard desktop and native desktop. Text ordering and unsupported grouping types use preview fallback for the window steps. Browser verification against the bundled offline build: 155/155 self-tests and 314/314 DuckDB parity checks, plus a sample-data run through the window steps. Before release, run the desktop tests below, build both variants and repeat the window steps on packaged apps. The public URL above refers to the upstream site, not this snapshot.
 
 Open `tests.html` to run the engine self-test, and `parity.html` to compare SQL-translated steps against the JavaScript engine on real DuckDB-WASM. Desktop Rust tests run with:
 

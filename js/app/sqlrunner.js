@@ -231,7 +231,7 @@ export function createSqlRunner(client, { onStatus } = {}) {
       return client.call('queryColumns', args, { track: false });
     },
     async exportPrepared(queryId, stepIndex) {
-      await loop('evaluate', { queryId, stepIndex, pageSize: 0 }, { track: false });
+      return loop('evaluate', { queryId, stepIndex, pageSize: 0 }, { track: false });
     },
     adhoc,
     explain: explainAdhoc,

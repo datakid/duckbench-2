@@ -17,12 +17,12 @@ import * as duck from '../engine/duck.js';
 import { sqlEditor, SQL_SNIPPETS } from '../ui/sqleditor.js';
 import { enhanceSelects } from '../ui/select.js';
 import { TYPE_BADGES } from '../core/types.js';
-import { keepCopy, getCopy, opfsFilesAvailable, listSheets } from './filestore.js';
+import { keepCopy, getCopy, opfsFilesAvailable, listSheets, clearCopies } from './filestore.js';
 import { pickNativeFiles, nativeFileUrl, nativeFileSize, readNativeFile } from './platform.js';
 import { addRecent, removeRecent, readRecents, writeRecents, recentWhen, folderOf, pathName, RECENT_MAX } from './recents.js';
 import { installNativeGuards } from '../ui/native.js';
 import { copyWithFeedback, showCopyFallback } from '../ui/clip.js';
-import { previewTaintedAt, formatStepDelta, buildSqlCopy, createShareLink, decodeShare, extractShare, STRINGS } from './vnext.js';
+import { previewTaintedAt, formatStepDelta, buildSqlCopy, createShareLink, decodeShare, extractShare, usesOtherQueries, STRINGS } from './vnext.js';
 
 const store = createStore();
 const client = new EngineClient();
@@ -66,7 +66,7 @@ duck.onDuckStatus((st) => {
 });
 const ui = {
   result: null, selection: { columns: [] }, selectedStep: null, rightMode: null, profileColumn: null,
-  showQuality: prefs.get('quality', true), evalToken: 0, diag: [], inputFields: [], search: '', shared: null,
+  showQuality: prefs.get('quality', true), evalToken: 0, diag: [], diagIds: [], save: 'ok', inputFields: [], search: '', shared: null,
   suggest: { key: '', items: null, dismissed: new Set() },
 };
 let grid = null;
@@ -146,7 +146,7 @@ async function importLargeViaDuck(file, { asNewProject, handle, options = {}, na
   duckFiles.set(sid, { table, fname, file });
   if (handle) persist.putHandle(sid, handle);
   else if (nativePath) persist.putHandle(sid, { nativePath, name: file.name });
-  else if (opfsFilesAvailable()) keepCopy(sid, file).then(ok => { if (ok) persist.putHandle(sid, { opfs: true, name: file.name }); });
+  else if (opfsFilesAvailable()) keepCopy(sid, file).then(ok => { if (ok) persist.putHandle(sid, { opfs: true, name: file.name }); else warnNotKept(file.name); });
   const qname = uniqueName(file.name.replace(/\.[^.]+$/, ''), store.state.queries.map(q => q.name), ' ');
   const q = newQuery(qname, { kind: 'duck', sourceId: sid, table, sql: srcSql, limit: DUCK_PREVIEW_ROWS });
   const src = { id: sid, name: file.name, format, options: { ...options, duck: true }, rowCount: null, size: file.size, fields: [], duck: true };
@@ -174,7 +174,7 @@ async function importFiles(files, { asNewProject = false, options, viaDuck = fal
       const sid = uid('f');
       const info = await loadFileIntoEngine(file, sid, options || {});
       if (!info) continue;
-      persist.putFile(sid, file);
+      keepFile(sid, file);
       const src = { id: sid, name: file.name, format: info.format, options: info.options || {}, rowCount: info.rowCount, size: file.size, fields: info.fields };
       const qname = uniqueName(file.name.replace(/\.[^.]+$/, ''), store.state.queries.map(q => q.name), ' ');
       const q = newQuery(qname, { kind: 'file', sourceId: sid });
@@ -186,6 +186,7 @@ async function importFiles(files, { asNewProject = false, options, viaDuck = fal
       recordRecent(nativePath);
       done.push(`${file.name}: ${fmtCount(info.rowCount)} rows`);
     } catch (e) {
+      if (e.cancelled) break;
       toast(/DuckDB could not be loaded/.test(e.message) ? `Couldn’t open ${file.name}: the SQL engine isn’t available. Check your connection and try again.` : `Couldn’t read ${file.name}: ${e.message}`, { kind: 'error' });
     }
   }
@@ -290,7 +291,11 @@ function renderImport() {
       el('span', { class: 'resume-ico' }, icon('undo', 17)),
       el('div', { class: 'resume-text' }, el('span', { class: 'resume-kicker' }, 'Last session'), el('strong', {}, data.projectName || 'Previous session'), el('span', {}, `${data.queries.length} quer${data.queries.length === 1 ? 'y' : 'ies'} · ${data.queries.reduce((n, q) => n + q.steps.length, 0)} steps · ${fmtAgo(sess.at)}`)),
       el('button', { class: 'btn btn-primary btn-sm', onclick: () => resumeSession(data) }, 'Resume', icon('arrow-right', 13)),
-      el('button', { class: 'icon-btn icon-btn-sm', title: 'Forget this session', 'aria-label': 'Forget this session', onclick: async () => { await persist.clearSession(); await persist.clearFiles(); renderImport(); } }, icon('x', 14))));
+      el('button', { class: 'icon-btn icon-btn-sm', title: 'Forget this session', 'aria-label': 'Forget this session', onclick: async () => {
+        if (!(await confirmDialog('This deletes the saved steps and the file copies kept by Duckbench. Your original files are not touched.', { title: 'Forget this session', ok: 'Forget', danger: true }))) return;
+        await persist.clearSession(); await persist.clearFiles(); await persist.clearHandles(); await clearCopies();
+        renderImport();
+      } }, icon('x', 14))));
   });
 }
 
@@ -330,6 +335,8 @@ async function reconnectDuckSource(s) {
 }
 
 async function resumeSession(data) {
+  const used = new Set((data.queries || []).map(q => q.source?.sourceId));
+  data.sources = (data.sources || []).filter(s => used.has(s.id));
   const missing = [];
   const duckSources = [];
   for (const s of data.sources || []) {
@@ -362,6 +369,7 @@ function showWorkbench() {
   }
   renderAll();
   refresh();
+  saveSession();
   resumePendingTour();
   if (!prefs.get('tourDone', false)) maybeAutoTour();
 }
@@ -379,18 +387,30 @@ function enginePayload() {
   return store.state.queries.map(q => ({ id: q.id, name: q.name, source: q.source, steps: q.steps.map(s => ({ id: s.id, type: s.type, data: s.data, disabled: s.disabled, unsupported: s.unsupported })) }));
 }
 
+const ROW_BOUND = new Set(['delete_rows', 'edit_cells']);
+let pendingEdit = null;
+function flushEdits() { const run = pendingEdit; pendingEdit = null; run?.(); }
+const diagAt = (step) => ui.diag[ui.diagIds.indexOf(step.id)] || {};
+const warnNotKept = (name) => toast(`This browser couldn’t store ${name}. You’ll need to open the file again next time.`, { kind: 'warn', duration: 8000 });
+async function keepFile(id, file) { if (!(await persist.putFile(id, file))) warnNotKept(file.name); }
+async function syncEngine() {
+  const queries = { queries: enginePayload() };
+  client.remember('setQueries', queries);
+  await client.call('setQueries', queries, { track: false });
+}
+
 const refresh = debounce(async () => {
   const q = store.activeQuery();
   if (!q) return;
   const token = ++ui.evalToken;
   const cursor = store.cursor();
   try {
-    const payload = { queries: enginePayload() };
-    client.remember('setQueries', payload);
-    await client.call('setQueries', payload, { track: false });
+    const ids = q.steps.map(s => s.id);
+    await syncEngine();
     const res = await sql.evaluate({ queryId: q.id, stepIndex: cursor, pageSize: 200 }, { label: 'Running steps' });
     if (token !== ui.evalToken) return;
     ui.diag = res.diag || [];
+    ui.diagIds = ids;
     if (res.error) {
       ui.result = null;
       showGridMessage(res.sourceError ? 'Source unavailable' : `Step ${res.errorIndex + 1} failed`, res.error, res.sourceError ? { label: 'Locate file…', fn: () => locateSource(q) } : null);
@@ -408,7 +428,8 @@ const refresh = debounce(async () => {
     const vd = ui.diag[cursor];
     const msgs = [];
     const pIdx = previewTaintedAt(ui.diag, cursor);
-    if (pIdx >= 0) msgs.push(['warn', `Showing results from the first ${DUCK_PREVIEW_ROWS.toLocaleString()} rows. Step ${pIdx + 1} (${q.steps[pIdx].name || TRANSFORMS[q.steps[pIdx].type]?.label || q.steps[pIdx].type}) can’t run on the whole file yet.`]);
+    if (pIdx >= 0) msgs.push(['warn', `Showing results from the first ${DUCK_PREVIEW_ROWS.toLocaleString()} rows. Step ${pIdx + 1} (${q.steps[pIdx].name || TRANSFORMS[q.steps[pIdx].type]?.label || q.steps[pIdx].type}) runs on that preview, not the whole file.`]);
+    else if (res.sourceTruncated && !res.sourceNote) msgs.push(['warn', `Based on the first ${DUCK_PREVIEW_ROWS.toLocaleString()} rows of a larger file.`]);
     if (res.viewError) msgs.push(['error', `Step ${res.viewError.index + 1}${q.steps[res.viewError.index] ? ` (${q.steps[res.viewError.index].name || TRANSFORMS[q.steps[res.viewError.index].type]?.label || q.steps[res.viewError.index].type})` : ''}: ${res.viewError.message}`]);
     if (vd?.warn?.length) vd.warn.forEach(w => msgs.push(['warn', w]));
     if (vd?.info?.length) vd.info.forEach(w => msgs.push(['info', w]));
@@ -519,9 +540,10 @@ async function locateSource(q) {
     return;
   }
   try {
-    const sid = src?.id || uid('f');
+    const sid = src?.missing ? src.id : uid('f');
     const info = await loadFileIntoEngine(file, sid, src?.options || {});
-    persist.putFile(sid, file);
+    if (!info) return;
+    keepFile(sid, file);
     store.commit('Reconnect file', (s) => {
       const existing = s.sources.find(x => x.id === sid);
       const meta = { id: sid, name: file.name, format: info.format, options: info.options || {}, rowCount: info.rowCount, size: file.size, fields: info.fields, missing: false };
@@ -564,10 +586,9 @@ function addStep(type, seed = {}, { open = true, label } = {}) {
   if (open) openInspector(step.id); else renderSteps();
 }
 
-function updateStep(stepId, mutate, label = 'Edit step') {
-  const q = store.activeQuery();
+function updateStep(stepId, mutate, label = 'Edit step', queryId = store.state.activeQueryId) {
   store.commit(label, (s) => {
-    const st = s.queries.find(x => x.id === q.id).steps.find(x => x.id === stepId);
+    const st = s.queries.find(x => x.id === queryId)?.steps.find(x => x.id === stepId);
     if (st) mutate(st);
   });
 }
@@ -590,12 +611,21 @@ function deleteStep(stepId) {
   toast(`Deleted ${label}`, { action: 'Undo', onAction: () => store.undo() });
 }
 
-function moveStep(stepId, delta) {
+function reorderStep(from, to) {
   const q = store.activeQuery();
-  const i = q.steps.findIndex(s => s.id === stepId);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= q.steps.length) return;
-  store.commit('Move step', (s) => { const st = s.queries.find(x => x.id === q.id).steps; [st[i], st[j]] = [st[j], st[i]]; });
+  if (!q || from === to || !q.steps[from] || !q.steps[to]) return;
+  const current = q.steps[store.cursor()]?.id;
+  store.commit('Reorder steps', (s) => {
+    const steps = s.queries.find(x => x.id === q.id).steps;
+    const [moved] = steps.splice(from, 1);
+    steps.splice(to, 0, moved);
+    if (current && s.stepCursor[q.id] != null) s.stepCursor[q.id] = steps.findIndex(x => x.id === current);
+  });
+}
+
+function moveStep(stepId, delta) {
+  const i = store.activeQuery().steps.findIndex(s => s.id === stepId);
+  reorderStep(i, i + delta);
 }
 
 function renderAll() { renderMast(); renderRibbon(); renderQueries(); renderSteps(); renderToolbar(); renderStatus(); }
@@ -664,6 +694,7 @@ function toggleTheme() {
 
 async function closeProject() {
   if (!(await confirmDialog('The session stays saved in this browser and can be resumed.', { title: 'Close project', ok: 'Close' }))) return;
+  flushEdits();
   await saveSessionNow();
   store.load(JSON.stringify({ queries: [], sources: [], activeQueryId: null, projectName: 'Untitled project', stepCursor: {} }));
   ui.result = null; closeRight();
@@ -704,7 +735,7 @@ function renderRibbon() {
 
 function renderQueries() {
   const host = clear($('#queriesPanel'));
-  host.appendChild(el('div', { class: 'panel-head' }, el('h2', {}, 'Queries'), el('button', { class: 'icon-btn icon-btn-sm', title: 'Import another file as a new query', onclick: async () => { const f = await pickDataFiles({ multiple: true }); if (f.length) importFiles(f); } }, icon('plus', 15))));
+  host.appendChild(el('div', { class: 'panel-head' }, el('h2', {}, 'Queries'), el('button', { class: 'icon-btn icon-btn-sm', title: 'Import another file as a new query', 'aria-label': 'Import another file as a new query', onclick: async () => { const f = await pickDataFiles({ multiple: true }); if (f.length) importFiles(f); } }, icon('plus', 15))));
   const list = el('ul', { class: 'query-list', role: 'listbox', 'aria-label': 'Queries' });
   for (const q of store.state.queries) {
     const src = q.source?.kind === 'file' || q.source?.kind === 'duck' ? store.source(q.source.sourceId) : null;
@@ -724,6 +755,7 @@ function renderQueries() {
 
 function activateQuery(id) {
   if (store.state.activeQueryId === id) return;
+  flushEdits();
   store.quiet((s) => { s.activeQueryId = id; }, 'change');
   ui.selectedStep = null; ui.selection = { columns: [] }; closeRight();
 }
@@ -760,7 +792,7 @@ function renderSteps() {
   list.appendChild(srcItem);
   q.steps.forEach((s, i) => {
     const t = TRANSFORMS[s.type];
-    const d = ui.diag[i] || {};
+    const d = diagAt(s);
     const status = d.error ? 'error' : d.blocked ? 'blocked' : d.warn?.length ? 'warn' : '';
     const dl = !s.disabled && !d.error && !d.blocked && !d.draft ? formatStepDelta({ rows: d.prevRows, cols: d.prevCols }, { rows: d.rows, cols: d.cols }, { preview: !!d.preview }) : null;
     const previewTip = `Counted on the first ${DUCK_PREVIEW_ROWS.toLocaleString()} rows.`;
@@ -788,18 +820,29 @@ function renderSteps() {
     li.addEventListener('contextmenu', (e) => { e.preventDefault(); stepMenu(s, i, li, { x: e.clientX, y: e.clientY }); });
     li.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-step', String(i)); li.classList.add('is-drag'); });
     li.addEventListener('dragend', () => li.classList.remove('is-drag'));
-    li.addEventListener('dragover', (e) => { if (!e.dataTransfer.types.includes('text/x-step')) return; e.preventDefault(); li.classList.add('is-drop'); });
-    li.addEventListener('dragleave', () => li.classList.remove('is-drop'));
+    const isStepDrag = (e) => e.dataTransfer.types.includes('text/x-step');
+    const isLowerHalf = (e) => { const b = li.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
+    li.addEventListener('dragover', (e) => {
+      if (!isStepDrag(e)) return;
+      e.preventDefault();
+      const after = isLowerHalf(e);
+      li.classList.toggle('is-drop', !after);
+      li.classList.toggle('is-drop-after', after);
+    });
+    li.addEventListener('dragleave', () => li.classList.remove('is-drop', 'is-drop-after'));
     li.addEventListener('drop', (e) => {
-      e.preventDefault(); li.classList.remove('is-drop');
+      if (!isStepDrag(e)) return;
+      e.preventDefault();
+      li.classList.remove('is-drop', 'is-drop-after');
       const from = Number(e.dataTransfer.getData('text/x-step'));
-      if (Number.isNaN(from) || from === i) return;
-      store.commit('Reorder steps', (st) => { const arr = st.queries.find(x => x.id === q.id).steps; const [x] = arr.splice(from, 1); arr.splice(i, 0, x); });
+      let to = isLowerHalf(e) ? i + 1 : i;
+      if (from < to) to--;
+      reorderStep(from, to);
     });
     list.appendChild(li);
   });
   host.appendChild(list);
-  if (!q.steps.length) host.appendChild(el('p', { class: 'panel-empty' }, 'No steps yet.'));
+  if (!q.steps.length) host.appendChild(el('p', { class: 'panel-empty' }, 'No steps yet. Use Add step, or open the menu on any column header.'));
 }
 
 async function renameStep(s) {
@@ -845,8 +888,11 @@ async function openInspector(stepId) {
   if (rightId) { try { rightFields = (await sql.queryColumns({ queryId: rightId })).fields || []; } catch {} }
   const data = JSON.parse(JSON.stringify(step.data || {}));
   const errBox = el('div', { class: 'insp-error', hidden: true });
-  const showErr = () => { const d = ui.diag[idx]; errBox.hidden = !d?.error; errBox.textContent = d?.error || ''; };
-  const commit = debounce((label) => { updateStep(stepId, (x) => { x.data = JSON.parse(JSON.stringify(data)); }, label); }, 260);
+  const showErr = () => { const d = diagAt(step); errBox.hidden = !d?.error; errBox.textContent = d?.error || ''; };
+  const save = (label) => { pendingEdit = null; updateStep(stepId, (x) => { x.data = JSON.parse(JSON.stringify(data)); }, label, q.id); };
+  const saveSoon = debounce(save, 260);
+  const commit = (label) => { pendingEdit = () => { saveSoon.cancel(); save(label); }; saveSoon(label); };
+  commit.cancel = () => { saveSoon.cancel(); pendingEdit = null; };
   const sqlTaken = new Set(['input']);
   const sqlTables = step.type === 'sql' ? (step.data?.tables || []).map(id => duck.tableNameFor(queryName(id), sqlTaken)) : [];
   const ctx = {
@@ -1001,20 +1047,22 @@ function cellMenu(field, value, rid, pos) {
 }
 
 function renderToolbar() {
+  const searching = document.activeElement?.classList.contains('grid-search');
   const host = clear($('#gridToolbar'));
   const r = ui.result;
   const q = store.activeQuery();
   const search = el('input', { class: 'input input-sm grid-search', type: 'search', placeholder: 'Find in preview…', value: ui.search, 'aria-label': 'Find in data' });
   const hitLabel = el('span', { class: 'hit-label' });
-  const run = debounce(async () => {
-    ui.search = search.value;
+  const run = debounce(async (jump) => {
+    if (r !== ui.result) return;
     if (!search.value || !r) { grid.setSearchHits(null); hitLabel.textContent = ''; return; }
     const res = await client.call('findRows', { resultId: r.resultId, text: search.value, limit: 2000 }, { track: false });
+    if (r !== ui.result) return;
     grid.setSearchHits(res.matches || []);
     hitLabel.textContent = `${fmtCount(res.matches?.length || 0)}${res.truncated ? '+' : ''} hits`;
-    if (res.matches?.length) { grid.scrollToCell(res.matches[0][0], res.matches[0][1]); grid.render(true); }
+    if (jump && res.matches?.length) { grid.scrollToCell(res.matches[0][0], res.matches[0][1]); grid.render(true); }
   }, 220);
-  search.addEventListener('input', run);
+  search.addEventListener('input', () => { ui.search = search.value; run(true); });
   const fz = frozenFor(q);
   const isDuck = q?.source?.kind === 'duck';
   host.append(
@@ -1025,6 +1073,8 @@ function renderToolbar() {
         el('button', { class: `btn btn-sm${fz ? ' is-on' : ''}`, title: fz ? `${fz} column${fz === 1 ? '' : 's'} frozen — click to unfreeze` : 'Freeze the selected or first column', onclick: () => { if (fz) setFrozen(0); else { const c = ui.selection.columns?.length ? Math.max(...ui.selection.columns.map(n => r?.fields.findIndex(f => f.name === n) ?? 0)) + 1 : 1; setFrozen(c); } } }, icon('pin', 14), fz ? `Frozen ${fz}` : 'Freeze'),
         el('button', { class: `btn btn-sm${ui.rightMode === 'profile' ? ' is-on' : ''}`, onclick: () => { if (ui.rightMode === 'profile') closeRight(); else { const c = ui.selection.columns?.[0] || r?.fields[0]?.name; if (c) openProfile(c); } } }, icon('panel-right', 14), 'Profile'),
         el('button', { class: `btn btn-sm${ui.rightMode === 'summary' ? ' is-on' : ''}`, title: 'Summarize every column with DuckDB', onclick: () => { if (ui.rightMode === 'summary') closeRight(); else openSummarize(); renderToolbar(); } }, icon('zap', 14), 'Summarize'))));
+  if (searching) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
+  if (ui.search) run(false);
 }
 
 function renderStatus() {
@@ -1048,7 +1098,7 @@ function renderStatus() {
     warns ? item(`${warns} warning${warns === 1 ? '' : 's'}`, 'sb-warn') : null,
     r ? item(`~${fmtBytes(r.bytes)}`) : null,
     r ? item(fmtMs(r.ms)) : null,
-    item('Saved locally', 'sb-saved'));
+    ui.save === 'failed' ? item('Not saved: storage is full or blocked', 'sb-warn') : ui.save === 'saving' ? item('Saving…') : item('Saved locally', 'sb-saved'));
 }
 
 const CATEGORY_ORDER = ['Rows', 'Columns', 'Text', 'Number', 'Date', 'Add column', 'Summarize', 'Reshape', 'Combine', 'Table'];
@@ -1123,8 +1173,8 @@ function openExportMenu(anchor) {
     { label: 'JSON', hint: '.json', icon: 'file', onClick: () => quick('json') },
     { label: 'JSON Lines', hint: '.jsonl', icon: 'file', onClick: () => quick('jsonl') },
     '-',
-    { label: 'Copy as Markdown table', icon: 'clipboard', onClick: () => runExport({ format: 'markdown', clipboard: true, rowEnd: 500 }) },
-    { label: 'Copy as SQL INSERT', icon: 'clipboard', onClick: () => runExport({ format: 'sql', clipboard: true, rowEnd: 1000 }) },
+    { label: 'Copy as Markdown (first 500 rows)', icon: 'clipboard', onClick: () => runExport({ format: 'markdown', clipboard: true, rowEnd: 500 }) },
+    { label: 'Copy as SQL INSERT (first 1,000 rows)', icon: 'clipboard', onClick: () => runExport({ format: 'sql', clipboard: true, rowEnd: 1000 }) },
     '-',
     { label: 'Export options…', icon: 'settings', onClick: () => openExportDialog() },
     store.activeQuery()?.source?.kind === 'duck' ? { label: 'Export full file…', icon: 'database', onClick: () => exportFullViaDuck() } : null,
@@ -1160,7 +1210,7 @@ async function saveOut(data, filename, mime, message) {
 async function exportFullViaDuck() {
   const q = store.activeQuery();
   let plan;
-  try { plan = await sql.planFor(q.id, q.steps.length - 1); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+  try { flushEdits(); await syncEngine(); plan = await sql.planFor(q.id, q.steps.length - 1); } catch (e) { toast(e.message, { kind: 'error' }); return; }
   if (plan.error) { toast(plan.error, { kind: 'error' }); return; }
   if (!plan.complete) {
     const s = q.steps[plan.blockedAt];
@@ -1185,25 +1235,22 @@ async function exportFullViaDuck() {
 async function runExport(opts) {
   const q = store.activeQuery();
   if (!q) return;
+  flushEdits();
   const base = (q.name || 'export').replace(/[\\/:*?"<>|]+/g, '_');
   const stepIndex = opts.atStep ? store.cursor() : q.steps.length - 1;
-  if (!opts.clipboard && q.source?.kind === 'duck') {
-    const pIdx = previewTaintedAt(ui.diag, stepIndex);
-    if (pIdx >= 0) {
-      const lim = DUCK_PREVIEW_ROWS.toLocaleString();
-      const name = q.steps[pIdx].name || TRANSFORMS[q.steps[pIdx].type]?.label || q.steps[pIdx].type;
-      const go = await confirmDialog(`Step ${pIdx + 1} (${name}) can’t run on the whole file yet, so the export will contain results from the first ${lim} rows only.`, { title: `Export contains only the first ${lim} rows`, ok: `Export first ${lim} rows`, focusCancel: true });
-      if (!go) return;
-    } else if (ui.result?.sourceTruncated) {
-      const lim = DUCK_PREVIEW_ROWS.toLocaleString();
-      const go = await confirmDialog(`This result has more rows than the ${lim} loaded for preview, so the export will stop at the first ${lim}. Use Export full file to write every row.`, { title: `Export contains only the first ${lim} rows`, ok: `Export first ${lim} rows`, focusCancel: true });
-      if (!go) return;
-    }
-  }
   const args = { queryId: q.id, stepIndex, columns: opts.columns, nullText: opts.nullText ?? '', delimiter: opts.delimiter || ',', bom: opts.bom !== false, guard: opts.guard !== false, rowStart: opts.rowStart || 0, rowEnd: opts.rowEnd ?? Infinity };
   try {
-    const targetsToResolve = opts.format === 'xlsx-all' ? store.state.queries : [q];
-    for (const t of targetsToResolve) await sql.exportPrepared(t.id, t.id === q.id ? stepIndex : t.steps.length - 1);
+    await syncEngine();
+    const partial = [];
+    for (const t of opts.format === 'xlsx-all' ? store.state.queries : [q]) {
+      const ready = await sql.exportPrepared(t.id, t.id === q.id ? stepIndex : t.steps.length - 1);
+      if (ready?.sourceTruncated) partial.push(t.name);
+    }
+    if (partial.length && !opts.clipboard) {
+      const lim = DUCK_PREVIEW_ROWS.toLocaleString();
+      const go = await confirmDialog(`${partial.join(', ')}: based on the first ${lim} rows of a larger file, so the export will be incomplete. If every step runs in DuckDB, “Export full file…” writes every row.`, { title: 'This export is incomplete', ok: 'Export anyway', focusCancel: true });
+      if (!go) return;
+    }
     if (opts.format === 'xlsx' || opts.format === 'xlsx-all') {
       const targets = opts.format === 'xlsx-all' ? store.state.queries : [q];
       const sheets = [];
@@ -1230,13 +1277,13 @@ async function runExport(opts) {
     if (opts.clipboard) { await copyWithFeedback(r.text, `${fmtCount(r.rows)} rows`); return; }
     const ext = { csv: 'csv', tsv: 'tsv', json: 'json', jsonl: 'jsonl', markdown: 'md', sql: 'sql' }[opts.format];
     await saveOut(r.text, `${base}.${ext}`, r.mime, `Exported ${fmtCount(r.rows)} rows`);
-  } catch (e) { toast(`Export failed: ${e.message}`, { kind: 'error' }); }
+  } catch (e) { if (!e.cancelled) toast(`Export failed: ${e.message}`, { kind: 'error' }); }
 }
 
 function buildRecipe() {
   return {
     app: 'duckbench', version: 2, savedAt: new Date().toISOString(), projectName: store.state.projectName,
-    sources: store.state.sources.map(s => ({ id: s.id, name: s.name, format: s.format, options: s.options, columns: (s.fields || []).map(f => ({ name: f.name, type: f.type })) })),
+    sources: store.state.sources.filter(s => store.state.queries.some(q => q.source?.sourceId === s.id)).map(s => ({ id: s.id, name: s.name, format: s.format, options: s.options, columns: (s.fields || []).map(f => ({ name: f.name, type: f.type })) })),
     queries: store.state.queries.map(q => ({ id: q.id, name: q.name, source: q.source, steps: q.steps })),
     activeQueryId: store.state.activeQueryId,
   };
@@ -1244,15 +1291,19 @@ function buildRecipe() {
 
 function saveRecipe() {
   if (!store.state.queries.length) return;
+  flushEdits();
   saveOut(JSON.stringify(buildRecipe(), null, 2), `${store.state.projectName.replace(/[\\/:*?"<>|]+/g, '_')}.duckbench.json`, 'application/json', 'Recipe saved');
 }
 
 async function loadRecipeFile() {
   const [file] = await pickFiles({ accept: '.json,.duckbench.json' });
-  if (!file) return;
+  if (file) await openRecipe(file);
+}
+
+async function openRecipe(file) {
   let r;
   try { r = JSON.parse(await file.text()); } catch { toast('That file isn’t valid JSON.', { kind: 'error' }); return; }
-  if (r.version === 2 && Array.isArray(r.queries)) {
+  if (r?.version === 2 && Array.isArray(r.queries)) {
     const sources = (r.sources || []).map(s => {
       const loaded = store.state.sources.find(x => x.name === s.name && x.format === s.format && !x.missing);
       return loaded ? { ...loaded, id: s.id, _reuse: loaded.id } : { ...s, fields: s.columns, missing: true };
@@ -1272,7 +1323,7 @@ async function loadRecipeFile() {
     else toast('Recipe opened', { kind: 'success' });
     return;
   }
-  if (Array.isArray(r.steps)) {
+  if (Array.isArray(r?.steps)) {
     const q = store.activeQuery();
     if (!q) { toast('Import a data file first, then open this Duckbench 1 recipe to apply its steps.', { kind: 'error', duration: 8000 }); return; }
     applyRecipeSteps(r.steps, 'Apply v1 recipe');
@@ -1284,10 +1335,11 @@ async function loadRecipeFile() {
 function applyRecipeSteps(rawSteps, label) {
   const q = store.activeQuery();
   if (!q) return false;
-  const steps = rawSteps.map(migrateStep).filter(Boolean).map(s => ({ ...s, id: uid('s') }));
+  const steps = rawSteps.map(migrateStep).filter(Boolean).map(s => ({ ...s, id: uid('s'), disabled: !!s.disabled || ROW_BOUND.has(s.type) }));
+  const held = steps.filter(s => ROW_BOUND.has(s.type)).length;
   const unsupported = steps.filter(s => s.unsupported).length;
   store.commit(label, (st) => { st.queries.find(x => x.id === q.id).steps.push(...steps); delete st.stepCursor[q.id]; });
-  toast(`Applied ${steps.length} steps${unsupported ? `, ${unsupported} unsupported` : ''}`, { kind: unsupported ? 'info' : 'success' });
+  toast(`Applied ${steps.length} steps${unsupported ? `, ${unsupported} unsupported` : ''}${held ? `. ${held} hand-edit step${held === 1 ? ' is' : 's are'} off because row numbers belong to the original file` : ''}`, { kind: unsupported ? 'info' : 'success' });
   return true;
 }
 
@@ -1300,7 +1352,7 @@ async function copyPipelineSql() {
   const cursor = store.cursor();
   if (!q.steps.slice(0, cursor + 1).some(s => !s.disabled)) { toast(STRINGS.sqlNosteps); return; }
   let plan;
-  try { plan = await sql.planFor(q.id, cursor); } catch (e) { console.error('[vnext:C]', e); toast(STRINGS.sqlError, { kind: 'error' }); return; }
+  try { flushEdits(); await syncEngine(); plan = await sql.planFor(q.id, cursor); } catch (e) { console.error('[vnext:C]', e); toast(STRINGS.sqlError, { kind: 'error' }); return; }
   if (!plan || plan.error || !plan.sql) { console.error('[vnext:C]', plan?.error); toast(STRINGS.sqlError, { kind: 'error' }); return; }
   const fileName = store.source(q.source.sourceId)?.name || q.name;
   let to = cursor + 1;
@@ -1336,6 +1388,7 @@ async function copyShareLink() {
   const q = store.activeQuery();
   if (!q || $('#workbench').hidden) { toast(STRINGS.sqlNofile); return; }
   if (!q.steps.length) { toast(STRINGS.shareNoSteps); return; }
+  flushEdits();
   const r = await createShareLink(q.steps, shareBase());
   if (!r.ok) {
     if (r.reason === 'too-long') recipeFileDialog(STRINGS.shareTooLong);
@@ -1481,7 +1534,7 @@ function recentSection() {
 }
 
 const BATCH_FORMATS = [['csv', 'CSV'], ['xlsx', 'Excel (.xlsx)'], ['json', 'JSON'], ['jsonl', 'JSON Lines'], ['parquet', 'Parquet']];
-const CROSS_QUERY = new Set(['join', 'append']);
+const readOptions = (o) => Object.fromEntries(['delimiter', 'encoding', 'header', 'skipRows', 'detectTypes'].filter(k => o?.[k] !== undefined).map(k => [k, o[k]]));
 
 async function exportResult(resultId, format, base) {
   if (format === 'xlsx') {
@@ -1498,9 +1551,9 @@ async function exportResult(resultId, format, base) {
 }
 
 function openBatch() {
-  const st = { steps: null, recipeName: '', files: [], format: 'csv', zip: true, running: false, cancel: false };
+  const st = { steps: null, options: {}, recipeName: '', files: [], format: 'csv', zip: true, running: false, cancel: false };
   const fromProject = store.activeQuery();
-  if (fromProject?.steps.length) { st.steps = fromProject.steps.map(s => migrateStep(JSON.parse(JSON.stringify(s)))); st.recipeName = fromProject.name; }
+  if (fromProject?.steps.length) { st.steps = fromProject.steps.map(s => migrateStep(JSON.parse(JSON.stringify(s)))); st.recipeName = fromProject.name; st.options = readOptions(store.source(fromProject.source?.sourceId)?.options); }
   const recipeLabel = el('span', { class: 'f-help' });
   const warn = el('p', { class: 'field-error', hidden: true });
   const list = el('ul', { class: 'batch-list' });
@@ -1508,9 +1561,14 @@ function openBatch() {
   const progress = el('span', { class: 'f-help' });
   const draw = () => {
     recipeLabel.textContent = st.steps ? `${st.recipeName} · ${st.steps.length} step${st.steps.length === 1 ? '' : 's'}` : 'None chosen';
-    const cross = (st.steps || []).filter(s => CROSS_QUERY.has(s.type) && !s.disabled).length;
-    warn.hidden = !cross;
-    warn.textContent = cross ? `${cross} step${cross === 1 ? ' joins or appends' : 's join or append'} other queries and will fail in batch runs. Disable ${cross === 1 ? 'it' : 'them'} in the project first.` : '';
+    const active = (st.steps || []).filter(s => !s.disabled);
+    const cross = active.filter(s => usesOtherQueries([s])).length;
+    const byHand = active.filter(s => ROW_BOUND.has(s.type)).length;
+    warn.hidden = !cross && !byHand;
+    warn.textContent = [
+      cross ? `${cross} step${cross === 1 ? ' uses' : 's use'} other queries and will fail in batch runs. Disable ${cross === 1 ? 'it' : 'them'} in the project first.` : '',
+      byHand ? `${byHand} hand-edit step${byHand === 1 ? '' : 's'} will be skipped, because row numbers belong to the original file.` : '',
+    ].filter(Boolean).join(' ');
     clear(list);
     if (!st.files.length) list.appendChild(el('li', { class: 'batch-item' }, el('span', { class: 'bi-name', style: { color: 'var(--muted)' } }, 'No files')));
     st.files.forEach((f, i) => list.appendChild(el('li', { class: `batch-item${f.status === 'done' ? ' is-ok' : f.status === 'error' ? ' is-err' : f.status === 'running' ? ' is-run' : ''}`, title: f.error || '' },
@@ -1526,17 +1584,19 @@ function openBatch() {
     if (!file) return;
     try {
       const r = JSON.parse(await file.text());
-      let steps = null, name = file.name;
+      let steps = null, name = file.name, options = {};
       if (r.version === 2 && Array.isArray(r.queries)) {
         const qs = r.queries.filter(q => q.steps?.length);
         let q = qs.find(x => x.id === r.activeQueryId) || qs[0] || r.queries[0];
         if (qs.length > 1) q = await chooseQuery(qs, q);
         if (!q) return;
+        options = readOptions(r.sources?.find(s => s.id === q.source?.sourceId)?.options);
         steps = q.steps; name = `${file.name} › ${q.name}`;
       } else if (Array.isArray(r.steps)) steps = r.steps;
       if (!steps) throw new Error('No steps found');
       st.steps = steps.map(migrateStep).filter(Boolean);
       st.recipeName = name;
+      st.options = options;
       draw();
     } catch (e) { toast(`Couldn’t read recipe: ${e.message}`, { kind: 'error' }); }
   };
@@ -1563,9 +1623,9 @@ function openBatch() {
       draw();
       const sid = uid('batch');
       try {
-        const info = await loadFileIntoEngine(item.file, sid, {});
+        const info = await loadFileIntoEngine(item.file, sid, { ...st.options });
         if (!info) throw new Error('Skipped');
-        const r = await sql.runSteps({ frameFrom: sid, steps: st.steps, id: qid, queryName: item.file.name }, { label: `Processing ${item.file.name}` });
+        const r = await sql.runSteps({ frameFrom: sid, steps: st.steps.map(s => (ROW_BOUND.has(s.type) ? { ...s, disabled: true } : s)), id: qid, queryName: item.file.name }, { label: `Processing ${item.file.name}` });
         if (r.error) throw new Error(r.errorIndex >= 0 ? `Step ${r.errorIndex + 1}: ${r.error}` : r.error);
         const out = await exportResult(r.resultId, st.format, item.file.name.replace(/\.[^.]+$/, ''));
         if (st.zip) outputs.push(out);
@@ -1787,12 +1847,14 @@ function setFrozen(n) {
 }
 function frozenFor(q) { return q ? (prefs.get('frozen', {})[q.id] || 0) : 0; }
 
-function doUndo() { const l = store.undo(); if (l) toast(`Undid: ${l}`); }
-function doRedo() { const l = store.redo(); if (l) toast(`Redid: ${l}`); }
+function reopenInspector() { if (ui.rightMode === 'inspector' && ui.selectedStep && store.activeQuery()) openInspector(ui.selectedStep); }
+function doUndo() { flushEdits(); const l = store.undo(); if (l) { toast(`Undid: ${l}`); reopenInspector(); } }
+function doRedo() { flushEdits(); const l = store.redo(); if (l) { toast(`Redid: ${l}`); reopenInspector(); } }
 
 async function saveSessionNow() {
   if (!store.state.queries.length) return;
-  await persist.putSession(store.serialize());
+  ui.save = (await persist.putSession(store.serialize())) ? 'ok' : 'failed';
+  if (!$('#workbench').hidden) renderStatus();
 }
 const saveSession = debounce(saveSessionNow, 700);
 
@@ -1801,6 +1863,7 @@ store.subscribe((kind) => {
   if (kind === 'change') {
     if (!store.activeQuery() && store.state.queries.length) store.quiet((s) => { s.activeQueryId = s.queries[0].id; }, 'ui');
     if (!store.state.queries.length) { showImport(); return; }
+    ui.save = 'saving';
     renderMast(); renderQueries(); renderSteps(); refresh(); saveSession();
     if (ui.rightMode === 'inspector' && ui.selectedStep) {
       const q = store.activeQuery();
@@ -1854,11 +1917,17 @@ document.addEventListener('drop', (e) => {
   e.preventDefault();
   const files = [...e.dataTransfer.files];
   const recipe = files.find(f => /\.json$/i.test(f.name) && /duckbench/i.test(f.name));
-  if (recipe) { toast('Use “Open recipe” to load recipes'); return; }
-  importFiles(files, { asNewProject: $('#workbench').hidden });
+  const data = files.filter(f => f !== recipe);
+  (async () => {
+    if (data.length) await importFiles(data, { asNewProject: $('#workbench').hidden });
+    if (recipe) await openRecipe(recipe);
+  })().catch((err) => toast(`Couldn’t open the recipe: ${err.message}`, { kind: 'error' }));
 });
 
-window.addEventListener('beforeunload', () => { if (store.state.queries.length) persist.putSession(store.serialize()); });
+const saveOnLeave = () => { flushEdits(); if (store.state.queries.length) persist.putSession(store.serialize()); };
+window.addEventListener('beforeunload', saveOnLeave);
+window.addEventListener('pagehide', saveOnLeave);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
 
 function installDesktop() {
   if (!isDesktop()) return;

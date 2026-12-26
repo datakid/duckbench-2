@@ -231,7 +231,7 @@ export class Engine {
       const r = this._run(parent, parent.steps.length - 1, null, stack);
       if (r.needsSql) throw Object.assign(new Error(r.error), { needsSql: r.needsSql });
       if (r.error) throw new Error(`The referenced query “${parent.name}” has an error: ${r.error}`);
-      return { frame: r.frame, key: r.key };
+      return { frame: r.frame, key: r.key, truncated: !!r.truncated };
     }
     if (src.kind === 'blank') {
       const f = Frame.fromText(src.names || ['Column1'], (src.names || ['Column1']).map(() => []), { infer: false });
@@ -274,7 +274,7 @@ export class Engine {
     }
     let frame = base.frame;
     let key = base.key;
-    const previewOnly = q.source?.kind === 'duck' && !!base.truncated;
+    let previewOnly = !!base.truncated;
     const steps = q.steps;
     const last = Math.min(upto, steps.length - 1);
     let errorIndex = -1, error = null;
@@ -295,6 +295,7 @@ export class Engine {
       if (step.disabled) { diag.push(previewOnly ? { disabled: true, preview: true, rows: frame.rowCount, cols: frame.fields.length } : { disabled: true, rows: frame.rowCount, cols: frame.fields.length }); continue; }
       if (error) { diag.push({ blocked: true }); continue; }
       const r = this._applyStep(q, step, frame, key, stack);
+      if (r.tainted) previewOnly = true;
       diag.push(previewOnly ? { ...r.diag, preview: true } : r.diag);
       if (r.error) {
         error = r.error; errorIndex = i;
@@ -318,6 +319,7 @@ export class Engine {
   _applyStep(q, step, frame, prevKey, stack) {
     const t = TRANSFORMS[step.type];
     const depKeys = [];
+    let tainted = false;
     if (t?.deps) {
       for (const dep of t.deps(step.data || {})) {
         const dq = this.queries.get(dep);
@@ -328,6 +330,7 @@ export class Engine {
           if (r.needsSql) return { error: r.error, needsSql: r.needsSql, diag: { error: r.error, pending: true } };
           if (r.error) return { error: `“${dq.name}” has an error: ${r.error}`, diag: { error: r.error } };
           depKeys.push(r.key);
+          if (r.truncated) tainted = true;
         } catch (e) { return { error: e.message, diag: { error: e.message } }; }
       }
     }
@@ -335,7 +338,7 @@ export class Engine {
     const hit = this.cache.get(key);
     if (hit) {
       this.cache.delete(key); this.cache.set(key, hit);
-      return { frame: hit.frame, key, diag: { ...hit.diag, cached: true } };
+      return { frame: hit.frame, key, diag: { ...hit.diag, cached: true }, tainted };
     }
     const messages = { info: [], warn: [] };
     const t0 = now();
@@ -359,7 +362,7 @@ export class Engine {
       const changed = out.fields.filter(f => prevNames.get(f.name) !== f.type).map(f => f.name);
       const diag = { rows: out.rowCount, cols: out.fields.length, ms, prevRows: frame.rowCount, prevCols: frame.fields.length, info: messages.info, warn: messages.warn, changed };
       this._cachePut(key, { frame: out, diag });
-      return { frame: out, key, diag };
+      return { frame: out, key, diag, tainted };
     } catch (e) {
       if (e.needsSql) return { error: e.message, needsSql: { key }, diag: { error: e.message, pending: true } };
       return { error: e.message || String(e), diag: { error: e.message || String(e), ms: now() - t0 } };

@@ -10,7 +10,13 @@ function makeWorkerRpc(url, { module = true, timeout = 0 } = {}) {
       worker.addEventListener('message', function first(e) {
         if (e.data && e.data.ready) { clearTimeout(t); worker.removeEventListener('message', first); resolve(); }
       });
-      worker.addEventListener('error', (e) => { clearTimeout(t); reject(new Error(e.message || 'Worker failed to load')); }, { once: true });
+      worker.addEventListener('error', (e) => {
+        clearTimeout(t);
+        const err = new Error(e.message || 'Worker failed to load');
+        reject(err);
+        for (const p of pending.values()) p.reject(err);
+        pending.clear();
+      });
     });
     worker.onmessage = (e) => {
       const { id, ok, result, error, progress } = e.data || {};
